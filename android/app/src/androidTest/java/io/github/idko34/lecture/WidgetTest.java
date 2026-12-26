@@ -53,6 +53,17 @@ public class WidgetTest {
         throw new AssertionError("Jamais vrai : " + code);
     }
 
+    /** La clé Google Books n'est acceptée que depuis l'adresse complète de l'appli : le WebView doit bien l'envoyer. */
+    @Test public void googleBooksAccepteLaCle() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        js(a, "{ const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o); if (String(u).includes('googleapis.com')) window.essaiGoogle = r.status + ' ' + String(u).includes('key='); return r; }; "
+                + "import('/suivi-lecture/js/api.js').then((m) => m.search('Lanfeust de Troy')); 0 }");
+        until(a, "!!window.essaiGoogle");
+        assertEquals("\"200 true\"", js(a, "window.essaiGoogle"));
+        in.runOnMainSync(a::finish);
+    }
+
     @Test public void widgetEtAppliRestentAccordes() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");

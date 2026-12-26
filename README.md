@@ -21,6 +21,8 @@ Aucune étape de construction.
 | `js/app.js` | Écrans et actions |
 | `sw.js` | Fonctionnement hors ligne ; ajouter ici tout nouveau fichier |
 
+La clé Google Books de `js/api.js` est visible, et c'est voulu : Google la limite à l'API Books et à l'adresse https://idko34.github.io/suivi-lecture/ (projet « Lecture » de Google Cloud, sans facturation). Une copie servie ailleurs, même en local, n'a donc que les résultats d'Open Library.
+
 `vendor/zxing.min.js` : [ZXing](https://github.com/zxing-js/library) 0.21.3, licence jointe.
 
 `fonts/` : [Figtree](https://github.com/erikdkennedy/figtree) et [Barlow Condensed](https://github.com/jpt/barlow), licences jointes.

@@ -68,7 +68,7 @@ async function openLibrary(q, extra = {}) {
   return docs.map(fromOpenLibrary);
 }
 // Clé publique par nature : Google ne l'accepte que pour Books et depuis l'adresse de l'appli.
-const GOOGLE_KEY = '';
+const GOOGLE_KEY = 'AIzaSyCfX4_HX_m1ryQ8c_Owx-aX0zMNu7wv3I8';
 async function google(q, extra = {}) {
   const params = new URLSearchParams({ q, maxResults: '20', printType: 'books', country: 'FR', ...extra, ...(GOOGLE_KEY ? { key: GOOGLE_KEY } : {}) });
   // Google vérifie l'adresse complète de la page, que la règle générale du site réduit au domaine.
