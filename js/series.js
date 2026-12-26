@@ -23,6 +23,7 @@ Les Fourmis|La Trilogie des fourmis|Bernard Werber|Les Fourmis;Le Jour des fourm
 À la croisée des mondes||Philip Pullman|Les Royaumes du Nord;La Tour des anges;Le Miroir d’ambre
 !La Tour sombre||Stephen King|Le Pistolero;Les Trois Cartes;Terres perdues;Magie et cristal;Les Loups de la Calla;Le Chant de Susannah;La Tour sombre
 Le Problème à trois corps||Liu Cixin,刘慈欣|Le Problème à trois corps;La Forêt sombre;La Mort immortelle
+!Le Trône de fer||George R. R. Martin|+
 !Le Seigneur des anneaux||J. R. R. Tolkien|La Communauté de l’anneau/La Fraternité de l’anneau;Les Deux Tours;Le Retour du roi
 Autre-Monde||Maxime Chattam|L’Alliance des trois;Malronce;Le Cœur de la Terre;Entropia;Oz;Neverland;Genèse
 Tara Duncan||Sophie Audouin-Mamikonian|Les Sortceliers;Le Livre interdit;Le Sceptre maudit;Le Dragon renégat;Le Continent interdit;Dans le piège de Magister;L’Invasion fantôme;L’Impératrice maléfique;Contre la Reine noire;Dragons contre démons;La Guerre des planètes;L’Ultime Combat

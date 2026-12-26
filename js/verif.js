@@ -15,7 +15,8 @@ export function corrections(b, f) {
   const placed = known && same(b.series, f.series) && b.volume === f.volume;
   if (known && !placed) Object.assign(p, { series: f.series, volume: f.volume });
   else if (f.series && !b.series) p.series = f.series;
-  if (f.title && !placed && !same(f.title, b.title) && !(f.series && f.volume == null)) p.title = f.title;
+  const plain = known && same(f.title, label(f)); // le catalogue ne connaît pas de titre propre au tome
+  if (f.title && !placed && !same(f.title, b.title) && !(plain && same(b.title, f.series)) && !(f.series && f.volume == null)) p.title = f.title;
   // Un auteur manquant ou « Anonimo » se complète ; un nom en trop n'est retiré que sur un roman, où il s'agit d'un traducteur.
   const extra = (b.authors || []).some((a) => !f.authors?.some((x) => same(x, a)));
   const kept = f.authors?.some((x) => b.authors?.some((a) => same(x, a)));

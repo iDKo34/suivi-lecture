@@ -204,7 +204,7 @@ export function mergeIsbn(isbn, { bnf = null, google: g = [], ol = [] }) {
 
   // Le titre propre au tome : ni le nom de la série, ni un texte qui la contient (« Avec le jeu de tarot Berserk exclusif »).
   const key = norm(series);
-  const official = precise && precise.volume === volume && norm(precise.series) === key ? precise.entry.titles[volume - 1]?.[0] : '';
+  const official = [precise, bare?.sure && bare].filter((x) => x && x.volume === volume && norm(x.series) === key).map((x) => x.entry.titles[volume - 1]?.[0]).find(Boolean);
   const own = (t) => t && (!key || (norm(t) !== key && !` ${norm(t)} `.includes(` ${key} `)));
   const clean = (t) => t.replace(/^\[(.+)\]$/, '$1');
   const title = official || (bnf?.title && (own(bnf.title) || !key) ? bnf.title : '')
@@ -267,7 +267,8 @@ export async function byIsbn(raw, { patient = false } = {}) {
 /** Un tome sans ISBN, retrouvé par sa série et son auteur : { authors, kind, pages, cover }, ou null. */
 export async function byTome({ series, volume, authors }) {
   if (!series || volume == null || !authors?.length) return null;
-  const b = pickTome(await bnfXml(`bib.title all "${plain(series)}" and bib.author all "${plain(authors[0])}"`, 100, 25000), series, volume);
+  const ask = () => bnfXml(`bib.title all "${plain(series)}" and bib.author all "${plain(authors[0])}"`, 60, 30000);
+  const b = pickTome(await ask().catch(ask), series, volume);
   // Une autre édition peut avoir un autre nombre de pages.
   return b && withCover({ title: '', series, volume, authors, kind: b.kind, pages: null, cover: '', tryCover: b.cover, isbn: '' });
 }
