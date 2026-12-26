@@ -20,10 +20,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /** Couvertures du widget, gardées à sa taille dans le cache de l'appli. */
 final class Covers {
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+    private static final ExecutorService PICTURES = Executors.newFixedThreadPool(4);
     private static final int MAX_BYTES = 3_000_000;
 
     private static File file(Context c, String url) { return new File(c.getCacheDir(), "couverture-" + Integer.toHexString(url.hashCode()) + ".png"); }
@@ -52,6 +54,22 @@ final class Covers {
         File tmp = new File(c.getCacheDir(), "cover.tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, out); }
         if (tmp.renameTo(file(c, key))) BookWidget.refresh(c);
+    }
+
+    /** Une couverture pour l'image du bilan, « data:image/jpeg;base64,… », ou vide si elle est introuvable. */
+    static void read(String url, Consumer<String> answer) {
+        PICTURES.execute(() -> {
+            String data = "";
+            try {
+                Bitmap b = url.startsWith("https://") ? download(url) : null;
+                if (b != null) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    b.compress(Bitmap.CompressFormat.JPEG, 92, out);
+                    data = "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                }
+            } catch (IOException ignored) { /* la page dessine le titre à la place */ }
+            answer.accept(data);
+        });
     }
 
     static boolean has(Context c, String key) { return file(c, key).exists(); }

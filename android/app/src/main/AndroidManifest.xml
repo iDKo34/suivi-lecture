@@ -44,5 +44,11 @@
         </receiver>
         <!-- Boutons du widget : à part et non exporté, pour qu'aucune autre appli ne change la progression. -->
         <receiver android:name=".StepReceiver" android:exported="false" />
+        <!-- L'image du bilan, prêtée le temps d'un partage. -->
+        <provider
+            android:name=".Images"
+            android:authorities="${applicationId}.images"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

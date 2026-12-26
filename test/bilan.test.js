@@ -42,3 +42,25 @@ test('pile et séries', () => {
   const p = B.pile(books, NOW); assert.equal(p.days, 20); assert.equal(p.unknown, 2); assert.equal(p.toBuy, 1); assert.equal(p.oldest.pages, 200);
   const s = B.seriesProgress(books, { monster: 18, dune: 1 }); assert.equal(s.finished, 1); assert.deepEqual(s.open.map((x) => [x.name, x.done, x.total]), [['Monster', 1, 18], ['Ys', 1, null]]);
 });
+test('bilan : saison, livres sans date, coups de cœur', () => {
+  assert.equal(B.reviewYear(new Date(2026, 11, 26)), 2026); assert.equal(B.reviewYear(new Date(2027, 0, 5)), 2026); assert.equal(B.reviewYear(new Date(2027, 5, 5)), null);
+  const books = [mk({ id: 'a', series: 'Monster', volume: 1, rating: 5, pages: 400, finishedAt: NOW - 60 * DAY }), mk({ id: 'b', series: 'Monster', volume: 2, rating: 5, pages: 300, finishedAt: NOW }),
+    mk({ id: 'c', rating: 4, readYear: 2026 }), mk({ id: 'd' }), mk({ id: 'e', readYear: 0 }), mk({ id: 'f', status: 'alire' })];
+  assert.deepEqual(B.undated(books).map((b) => b.id), ['d']);
+  const r = B.yearReview(books, 2026);
+  assert.equal(r.count, 3); assert.equal(r.pages, 700); assert.equal(r.unpaged, 1); assert.deepEqual(r.loved.map((b) => b.id), ['b', 'c']); assert.equal(r.topMonth, 3);
+  assert.equal(B.yearReview(books, 2025), null); assert.equal(L.stats(books, 2026).count, 3);
+  assert.equal(L.stats(books, 2026).months[0], 0, 'un livre sans date n’est dans aucun mois');
+  assert.equal(B.rhythm(books, 2026, NOW).months[0].books.length, 0);
+  assert.equal(L.cleanBook(books[4]).readYear, 0); assert.equal('readYear' in L.cleanBook({ readYear: '<b>' }), false);
+  assert.equal('readYear' in L.withStatus(books[2], 'encours'), false);
+  assert.equal(L.yearRead({ ...books[4], finishedAt: NOW }), 2026, 'une vraie date passe devant');
+});
+test('mur : toutes les couvertures, sans chevauchement ni trou', () => {
+  for (let n = 1; n <= 120; n += 1) {
+    const { height, cells } = B.wall(n); const area = cells.reduce((t, c) => t + (c.w + 11) * (c.h + 11), 0);
+    assert.equal(cells.length, Math.min(n, 108)); assert.ok(height >= 980 && height <= 1330, `${n} : ${height}`);
+    assert.ok(Math.abs(area - (1080 + 11) * (height + 11)) < 5, `${n} livres : surface`);
+    assert.ok(cells.every((c) => c.x >= -0.01 && c.x + c.w <= 1080.01 && c.y + c.h <= height + 0.01));
+  }
+});

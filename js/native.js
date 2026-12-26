@@ -14,4 +14,13 @@ export const openUrl = (url) => (bridge ? bridge.openUrl(url) : window.open(url,
 export const readsKobo = !!bridge?.openKobo;
 export const koboKnown = () => bridge.koboKnown();
 export const openKobo = (columns, where, choose) => bridge.openKobo(JSON.stringify(columns), where, choose);
+/** L'image du bilan : à partir de la version 1.5, l'appli Android la partage ou l'ajoute à la galerie. */
+export const sendsImage = !!bridge?.sendImage;
+export const sendImage = (name, data, share) => bridge.sendImage(name, data, share);
+/** Une couverture qu'un site n'autorise pas à lire dans la page : l'appli Android la télécharge. Renvoie « data:… » ou ''. */
+const waiting = new Map();
+if (bridge?.fetchImage) globalThis.lectureImage = (url, data) => { waiting.get(url)?.(data); waiting.delete(url); };
+export const fetchImage = (url) => (bridge?.fetchImage ? new Promise((ok) => {
+  waiting.set(url, ok); setTimeout(() => { if (waiting.delete(url)) ok(''); }, 25000); bridge.fetchImage(url);
+}) : Promise.resolve(''));
 export const pinWidget = () => bridge.pinWidget();
