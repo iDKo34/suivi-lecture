@@ -77,8 +77,12 @@ public class WidgetTest {
             db.execSQL("INSERT INTO content VALUES ('ch1', '9', 'file:///mnt/onboard/Dune.epub', 'ch1', NULL, 1, 12)");
         }
         d.executeShellCommand("mkdir -p /sdcard/KOBOeReader/.kobo");
-        d.executeShellCommand("cp " + made.getPath() + " /sdcard/KOBOeReader/.kobo/KoboReader.sqlite");
+        // Par l'entrée standard : l'interpréteur de commandes n'a pas le droit de lire une base créée par l'appli.
+        android.os.ParcelFileDescriptor[] io = in.getUiAutomation().executeShellCommandRw("dd of=/sdcard/KOBOeReader/.kobo/KoboReader.sqlite");
+        try (java.io.OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(io[1])) { java.nio.file.Files.copy(made.toPath(), out); }
+        try (java.io.InputStream end = new android.os.ParcelFileDescriptor.AutoCloseInputStream(io[0])) { while (end.read() >= 0) { } }
         made.delete();
+        assertTrue("la fausse liseuse est en place", d.executeShellCommand("ls -a /sdcard/KOBOeReader/.kobo").contains("KoboReader.sqlite"));
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative");
         assertEquals("false", js(a, "LectureNative.koboKnown()"));
@@ -91,6 +95,7 @@ public class WidgetTest {
         find(By.text(Pattern.compile("(?i)use this folder")), "utiliser ce dossier").click();
         find(By.text(Pattern.compile("(?i)allow")), "autoriser").click();
         until(a, "!!window.recu");
+        assertEquals("null", js(a, "recu.error ?? null"));
         assertEquals("\"[{\\\"Title\\\":\\\"Dune\\\",\\\"___PercentRead\\\":\\\"57\\\"}]\"", js(a, "JSON.stringify(recu.rows)"));
         assertEquals("true", js(a, "LectureNative.koboKnown()"));
         js(a, ask);
