@@ -7,7 +7,7 @@ import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist 
 import { search, byIsbn, discover, details, seriesOf, tomesOf, builtin } from './api.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
-import { tint, learn, hex } from './teinte.js';
+import { tint, learn, learned, unreadable, hex } from './teinte.js';
 import { photoSrc, newPhoto, keepPhoto, prunePhotos, photosOf, restorePhotos, openImage, openCamera, snapshot, cropper } from './photo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -789,6 +789,20 @@ function dressPage(name = route().name, id = route().id) {
   $('meta[name=theme-color]').content = t && $('.hero', view) ? t.deep : '#111113';
   learnTints();
 }
+/** Couleur d'une couverture de Google : lue sur l'image d'Open Library du même livre, si elle existe. */
+const helped = new Set();
+async function learnElsewhere(url) {
+  const b = state.books.find((x) => x.cover === url);
+  if (!b || learned(url) || helped.has(url) || !navigator.onLine || Date.now() - (found.noTint?.[url] || 0) < 7 * DAY) return false;
+  helped.add(url);
+  if (b.isbn && await learn(url, `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false`)) return true;
+  try {
+    const twin = await details(b);
+    if (twin && await learn(url, twin.cover)) return true;
+    (found.noTint ||= {})[url] = Date.now(); saveFound();
+  } catch { /* catalogue injoignable : on réessaiera à la prochaine ouverture */ }
+  return false;
+}
 /** Cherche les couleurs manquantes, puis repeint sans redessiner la page : une saisie en cours est gardée. */
 async function learnTints() {
   const shown = [...document.querySelectorAll('[data-tint]')].map((el) => el.dataset.tint);
@@ -796,7 +810,7 @@ async function learnTints() {
   const urls = [...new Set([...shown, ...onWidget])].filter(Boolean);
   let news = false;
   await Promise.all(urls.map(async (url) => {
-    if (!await learn(url, photoSrc(url))) return;
+    if (!await (unreadable(url) ? learnElsewhere(url) : learn(url, photoSrc(url)))) return;
     news = true;
     document.querySelectorAll('[data-tint]').forEach((el) => {
       if (el.dataset.tint === url) Object.entries(tint(url, el.dataset.name)).forEach(([k, v]) => el.style.setProperty(`--${k}`, v));
