@@ -46,12 +46,16 @@ public class Images extends ContentProvider {
         v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
         v.put(MediaStore.Images.Media.MIME_TYPE, TYPE);
         v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Lecture");
+        v.put(MediaStore.Images.Media.IS_PENDING, 1); // invisible dans la galerie tant que l'image n'est pas complète
         Uri u = c.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
         if (u == null) throw new IOException("galerie");
         try (OutputStream out = c.getContentResolver().openOutputStream(u)) {
             if (out == null) throw new IOException("galerie");
             out.write(data);
         } catch (IOException e) { c.getContentResolver().delete(u, null, null); throw e; }
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.Images.Media.IS_PENDING, 0);
+        c.getContentResolver().update(u, done, null, null);
     }
 
     private File file(Uri u) throws FileNotFoundException {
