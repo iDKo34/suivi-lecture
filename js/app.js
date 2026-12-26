@@ -4,7 +4,7 @@ import {
 } from './logic.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
-import { search, byIsbn, discover, details, seriesOf, tomesOf } from './api.js';
+import { search, byIsbn, discover, details, seriesOf, tomesOf, builtin } from './api.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
 import { tint, learn, hex } from './teinte.js';
@@ -128,15 +128,18 @@ async function dressPicks() {
 
 // ---------- Séries reconnues toutes seules ----------
 /** Va chercher les tomes d'une série, gardés un mois. Renvoie vrai si la liste a changé. */
-const SEARCH = 2; // à augmenter quand la recherche de séries progresse : les échecs passés sont retentés
+const SEARCH = 3; // à augmenter quand la recherche de séries progresse : les échecs passés sont retentés
 const loading = new Map();
 function loadSeries(b, ref = b.ref) {
   const key = norm(b.series); const had = found.series[key];
-  if (!key || !navigator.onLine) return false;
-  if (had && (had.tomes.length || had.v === SEARCH) && Date.now() - had.at < (had.tomes.length ? 30 : 2) * DAY) return false;
+  if (!key) return false;
+  const known = !had?.tomes.length && builtin(b);
+  if (known) found.series[key] = { ...known, at: 0 }; // montré tout de suite, les couvertures suivront
+  if (!navigator.onLine) return false;
+  if (had && had.v === SEARCH && Date.now() - had.at < (had.tomes.length ? 30 : 2) * DAY) return false;
   if (!loading.has(key)) {
     loading.set(key, tomesOf(b, ref || had?.ref).then((list) => {
-      found.series[key] = list.tomes.length || !had ? { at: Date.now(), v: SEARCH, ...list } : { ...had, v: SEARCH, at: Date.now() };
+      found.series[key] = list.tomes.length || !had ? { at: Date.now() - (list.weak ? 29 * DAY : 0), v: SEARCH, ...list } : { ...had, v: SEARCH, at: Date.now() };
       saveFound(); return true;
     }).catch(() => false).finally(() => loading.delete(key)));
   }
@@ -153,21 +156,30 @@ let tidying = false;
 async function tidySeries() {
   if (tidying || !navigator.onLine) return;
   tidying = true; let news = false;
-  try {
-    for (const { id } of state.books.filter((b) => !b.series && !(found.looked[bookKey(b)] >= SEARCH))) {
-      const asked = get(id); if (!asked || asked.series) continue;
-      const r = await seriesOf(asked); const i = state.books.findIndex((b) => b.id === id);
+  // Un livre dont la recherche échoue n'empêche pas les autres ; il sera retenté au prochain passage.
+  const tried = new Set();
+  for (;;) {
+    const asked = state.books.find((b) => !b.series && !tried.has(b.id) && !(found.looked[bookKey(b)] >= SEARCH));
+    if (!asked) break;
+    tried.add(asked.id);
+    try {
+      const r = await seriesOf(asked); const i = state.books.findIndex((b) => b.id === asked.id);
       found.looked[bookKey(asked)] = SEARCH; saveFound();
       if (!r || i < 0 || state.books[i].series || state.books[i].title !== asked.title) continue;
       const { series, volume, ref, title } = sameName(r);
       if (state.books.some((b) => bookKey(b) === bookKey({ series, volume }))) continue;
       // `updatedAt` ne bouge pas : ce n'est pas une lecture.
-      state.books[i] = { ...state.books[i], series, volume, ...(title ? { title } : {}) }; commit(); news = true;
-      await loadSeries(state.books[i], ref);
-    }
-    for (const s of seriesMap(state.books).values()) news = await loadSeries(s.books.find((b) => b.title !== label(b)) || s.books[0]) || news;
-  } catch { /* catalogue injoignable : on reprendra au prochain passage */ } finally { tidying = false; }
-  if (news && route().name === '' && !sheet.open) render();
+      state.books[i] = { ...state.books[i], series, volume, ...(title ? { title } : {}) }; commit();
+      loadSeries(state.books[i], ref); showTidied(); news = true;
+    } catch { /* catalogue injoignable pour ce livre */ }
+  }
+  for (const s of seriesMap(state.books).values()) news = await loadSeries(s.books.find((b) => b.title !== label(b)) || s.books[0]) || news;
+  tidying = false;
+  if (news) showTidied();
+}
+/** Redessine la page ouverte, sauf si une saisie est en cours. */
+function showTidied() {
+  if (['', 'livres', 'livre'].includes(route().name) && !sheet.open && !document.activeElement?.matches('input, textarea')) render();
 }
 
 let finding = false;
@@ -350,7 +362,7 @@ async function fillSeries(d) {
       const { series, volume, ref } = sameName(r); Object.assign(d, { series, volume, ref, auto: true });
       const f = $('#book'); if (f) { f.series.value = series; f.volume.value = volume; }
     }
-    if (d.series) { paint(); if (await loadSeries({ ...d, volume: Number(d.volume) || null })) paint(); }
+    if (d.series) { const news = loadSeries({ ...d, volume: Number(d.volume) || null }); paint(); if (await news) paint(); }
   } catch { /* hors ligne : la série se remplira plus tard */ }
 }
 
@@ -795,17 +807,19 @@ function render() {
     render(); return;
   }
   if (name === 'fiche' && !ui.draft) { if (id && get(id)) ui.draft = { ...get(id) }; else { location.replace('#/ajouter'); return; } }
+  const shown = name === 'livre' && get(id);
+  const news = shown?.series && shown.volume != null && loadSeries(shown);
   const pages = { '': home, livres: library, ajouter: add, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id) };
   view.innerHTML = (pages[name] || home)();
   const tab = { livre: 'livres', fiche: 'ajouter' }[name] ?? name;
   $('#tabs').innerHTML = put(TABS.map(([p, i, t]) => h`<a href="#/${p}" ${tab === p ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`));
   dressPage(name, id);
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
-  if (name === '') { refreshFound(); dressPicks(); tidySeries(); }
-  const shown = name === 'livre' && get(id);
+  if (name === '') { refreshFound(); dressPicks(); }
+  if (['', 'livres', 'livre'].includes(name)) tidySeries();
   if (shown?.series && shown.volume != null) {
     // Seul le bloc de la série est repeint : un avis en cours de saisie est gardé.
-    Promise.resolve(loadSeries(shown)).then((news) => { const el = $('#serie'); if (news && el && route().id === id && get(id)) { el.innerHTML = put(seriesBlock(get(id))); learnTints(); } });
+    Promise.resolve(news).then((news) => { const el = $('#serie'); if (news && el && route().id === id && get(id)) { el.innerHTML = put(seriesBlock(get(id))); learnTints(); } });
   }
 }
 addEventListener('hashchange', () => {

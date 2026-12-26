@@ -1,5 +1,5 @@
-import { cleanBook, guessGenres, guessKind, label, norm, parseTitle, titleParts, tomesFromTitles, validIsbn } from './logic.js';
-import { SERIES } from './catalog.js';
+import { ROMAN, cleanBook, guessGenres, guessKind, label, norm, parseTitle, titleParts, tomesFromTitles, validIsbn } from './logic.js';
+import { SERIES } from './series.js';
 
 const FIELDS = 'key,title,author_name,author_alternative_name,cover_i,subject,publisher,first_publish_year,edition_count,number_of_pages_median,series_key,series_name,series_position,editions,editions.title,editions.cover_i,editions.isbn,editions.language,editions.publisher';
 const SUBJECTS = {
@@ -19,10 +19,48 @@ async function getJson(url, options = {}, wait = 10000) {
   } finally { clearTimeout(timer); }
 }
 
+const words = (names) => new Set(names.flatMap((n) => norm(n).split(' ')).filter((w) => w.length > 2));
+/** Vrai si un auteur est commun, quel que soit l'ordre ou l'écriture du nom. */
+function sameAuthor(doc, authors) {
+  const mine = words(authors);
+  return !mine.size || [...words([...(doc.author_name || []), ...(doc.author_alternative_name || [])])].some((w) => mine.has(w));
+}
+
+/** Une série de la liste intégrée, d'après son nom ou celui d'un de ses tomes : { series, volume, entry }, ou null. */
+export function listed(b, title = b.title) {
+  const text = String(title ?? '').trim();
+  const numbered = text.match(/^(.+?)[\s,-]+(\d{1,3}|[IVX]+)$/);
+  const parts = titleParts(text).map(norm); const [head] = parts; const end = parts.at(-1);
+  if (!head || parts.length > 2) return null;
+  for (const entry of SERIES) {
+    const names = entry.names.map(norm); const { series } = entry;
+    // Sans auteur, seul un nom de série assez long suffit.
+    if (b.authors?.length ? !sameAuthor({ author_name: entry.authors }, b.authors) : !names.some((n) => n.length > 7 && head.startsWith(n))) continue;
+    const i = entry.titles.findIndex((ts) => ts.some((t) => norm(t) === end));
+    if (parts.length === 1 && names.includes(head)) {
+      if (!entry.whole) return { series, volume: 1, entry };
+      continue;
+    }
+    if (i >= 0 && (parts.length === 1 || names.includes(head))) return { series, volume: i + 1, entry };
+    if (numbered && names.includes(norm(titleParts(numbered[1]).join(' ')))) return { series, volume: ROMAN[numbered[2]] || Number(numbered[2]) || 1, entry };
+  }
+  return null;
+}
+const entryOf = (b) => {
+  const name = norm(titleParts(b.series).join(' '));
+  return SERIES.find((e) => e.names.some((n) => norm(n) === name) && (!b.authors?.length || sameAuthor({ author_name: e.authors }, b.authors)));
+};
+/** Les tomes connus sans réseau, ou null. */
+export function builtin(b) {
+  const e = entryOf(b);
+  return e?.titles.length ? { ref: '', closed: true, tomes: e.titles.map(([title = ''], i) => ({ volume: i + 1, title, cover: '', pages: null, isbn: '' })) } : null;
+}
+
 function draft(raw) {
   const { series, volume, title } = parseTitle(raw.title);
   const { id, ...book } = cleanBook({ ...raw, title, series, volume });
-  return book;
+  const hit = volume == null && listed(book);
+  return hit ? { ...book, series: hit.series, volume: hit.volume, byRef: true } : book;
 }
 
 const LATIN = /^[\p{Script=Latin}\p{M}\s.'’,-]+$/u;
@@ -45,6 +83,7 @@ const SERIES_FR = {
   'foundation trilogy': 'Fondation', foundation: 'Fondation', 'the chronicles of narnia': 'Le Monde de Narnia',
   'his dark materials': 'À la croisée des mondes', 'the witcher': 'Le Sorceleur', 'the dark tower': 'La Tour sombre',
   // Les tomes français sont découpés autrement : seules les intégrales suivent la numérotation d'origine.
+  'percy jackson the olympians': 'Percy Jackson', discworld: 'Les Annales du Disque-monde', 'the adventures of tintin': 'Tintin',
   'a song of ice and fire': 'Le Trône de fer, intégrale',
 };
 /** La série d'une œuvre et sa place dedans, sauf pour les coffrets (« 1-3 »). */
@@ -67,7 +106,7 @@ function fromOpenLibrary(doc) {
   // Le numéro écrit sur la couverture française passe avant celui du catalogue.
   const r = refOf(doc);
   if (r && b.volume == null) return { ...b, ...r, byRef: true };
-  return r && norm(r.series) === norm(b.series) && r.volume === b.volume ? { ...b, ref: r.ref } : b;
+  return r && (b.byRef || norm(r.series) === norm(b.series)) && r.volume === b.volume ? { ...b, ref: r.ref } : b;
 }
 function fromGoogle({ volumeInfo: v = {} }) {
   const cats = v.categories || [];
@@ -136,25 +175,7 @@ export async function details(b) {
 
 // ---------- Séries ----------
 
-const words = (names) => new Set(names.flatMap((n) => norm(n).split(' ')).filter((w) => w.length > 2));
-/** Vrai si un auteur est commun, quel que soit l'ordre ou l'écriture du nom. */
-function sameAuthor(doc, authors) {
-  const mine = words(authors);
-  return !mine.size || [...words([...(doc.author_name || []), ...(doc.author_alternative_name || [])])].some((w) => mine.has(w));
-}
-
 const surnameOf = (b) => (b.authors?.[0] || '').split(' ').pop();
-/** Une série de la liste intégrée, d'après son nom ou celui d'un de ses tomes. */
-function listed(b, name) {
-  const parts = titleParts(name).map(norm); const head = parts[0]; const end = parts.at(-1);
-  for (const [series, author, titles] of SERIES) {
-    if (!sameAuthor({ author_name: [author] }, b.authors || [])) continue;
-    const i = titles.findIndex((t) => norm(t) === end);
-    if (i >= 0 && (parts.length === 1 || head === norm(series))) return { series, volume: i + 1, titles };
-    if (parts.length === 1 && head === norm(series)) return { series, volume: null, titles };
-  }
-  return null;
-}
 /** Les tomes d'une série sans numéros, retrouvés par les titres du même auteur. */
 async function unnumbered(name, b) {
   const docs = (await olDocs(plain(`${name} ${surnameOf(b)}`), { limit: '40' })).filter((d) => sameAuthor(d, b.authors || []));
@@ -165,8 +186,16 @@ async function unnumbered(name, b) {
 export async function seriesOf(b) {
   const own = parseTitle(b.title);
   if (own.volume != null) return { series: own.series, volume: own.volume, title: own.title };
-  const known = b.authors?.length && listed(b, b.title);
-  if (known?.volume) return { series: known.series, volume: known.volume };
+  const known = listed(b);
+  if (known) return { series: known.series, volume: known.volume };
+  const r = await searchSeries(b); if (r) return r;
+  // « Hunger Games 2 » : le nombre final est un tome si le reste du titre est bien le nom d'une série.
+  const m = b.title.match(/^(.+?) (\d{1,2}|[IVX]+)$/); const volume = m && (ROMAN[m[2]] || Number(m[2]));
+  if (!volume) return null;
+  const first = await searchSeries({ ...b, title: m[1] });
+  return first && norm(first.series) === norm(m[1]) ? { ...first, volume } : null;
+}
+async function searchSeries(b) {
   const surname = surnameOf(b);
   // « Millénium : Les hommes qui n'aimaient pas les femmes » : le vrai titre est parfois après le nom de la série.
   const parts = b.title.split(/\s*[:(),]\s*|\s+[-–—]\s+/).filter((t) => norm(t).length > 3);
@@ -202,18 +231,18 @@ function tomeTitle(raw, series, volume) {
 
 /** Les tomes d'une série : { ref, closed, tomes }. `closed` : liste complète, sans tome manquant à deviner. */
 export async function tomesOf(b, ref) {
-  let key = ref;
+  let key = ref; const inBook = builtin(b); let weak = false;
   if (!key && b.title && norm(b.title) !== norm(label(b))) {
-    const found = await seriesOf({ title: b.title, authors: b.authors });
-    if (found?.ref && found.volume === b.volume && norm(found.series) === norm(b.series)) key = found.ref;
+    const found = await searchSeries({ title: b.title, authors: b.authors }).catch((e) => { if (inBook) return null; throw e; });
+    if (found?.ref && found.volume === b.volume && (inBook || norm(found.series) === norm(b.series))) key = found.ref;
   }
   const listOf = (k) => olDocs(`series_key:${plain(k)}`, { limit: '100' });
   let docs; let more = [];
-  if (key) docs = await listOf(key);
+  if (key) docs = await listOf(key).catch((e) => { if (!inBook) throw e; weak = true; return []; });
   else {
     const [ol, gb] = await Promise.allSettled([olDocs(`title:(${plain(b.series)} tome)`, { limit: '100' }),
       google(`intitle:"${plain(b.series)}"`, { langRestrict: 'fr', maxResults: '40' })]);
-    if (ol.status === 'rejected' && gb.status === 'rejected') throw new Error('catalogues');
+    if (ol.status === 'rejected' && gb.status === 'rejected') { if (!inBook) throw new Error('catalogues'); weak = true; }
     docs = (ol.value || []).filter((d) => sameAuthor(d, b.authors || []));
     more = (gb.value || []).filter((o) => sameAuthor({ author_name: o.authors }, b.authors || []));
     // La même série, avec la même numérotation, a parfois une liste plus complète.
@@ -238,22 +267,22 @@ export async function tomesOf(b, ref) {
     keep({ rank, volume, title: title || '', cover: o.cover, pages: o.pages, isbn: lang?.includes('fre') ? o.isbn : '' });
   }
   let closed = !!key && best.size > 1;
-  if (best.size < 2) {
-    const name = titleParts(b.series)[0] || b.series; const inBook = b.authors?.length ? listed(b, b.series) : null;
-    const guessed = b.authors?.length ? await unnumbered(name, b).catch((e) => { if (inBook) return []; throw e; }) : [];
+  if (best.size < 2 && !inBook) {
+    const name = titleParts(b.series)[0] || b.series;
+    const guessed = b.authors?.length ? await unnumbered(name, b) : [];
     for (const { volume, title, doc } of guessed) {
       const o = fromOpenLibrary(doc); keep({ rank: 0.5, volume, title, cover: o.cover, pages: o.pages, isbn: '' });
     }
-    inBook?.titles.forEach((title, i) => best.set(i + 1, { cover: '', pages: null, isbn: '', ...best.get(i + 1), rank: 3, volume: i + 1, title }));
-    closed ||= !!inBook || guessed.length > 1;
+    closed ||= guessed.length > 1;
   }
+  inBook?.tomes.forEach((t) => { const o = best.get(t.volume) || {}; best.set(t.volume, { ...t, ...o, title: t.title || o.title || '' }); });
   const tomes = []; let end = 0;
   for (const { rank, ...t } of [...best.values()].sort((x, y) => x.volume - y.volume)) {
     if (t.volume - end > 50) break; // un numéro isolé très loin est une erreur de catalogue
     while (end + 1 < t.volume) tomes.push({ volume: (end += 1), title: '', cover: '', pages: null, isbn: '' });
     tomes.push(t); end = t.volume;
   }
-  return { ref: key || '', closed: closed && b.kind === 'roman', tomes };
+  return { ref: key || '', closed: !!inBook || (closed && b.kind === 'roman'), tomes, ...(weak ? { weak } : {}) };
 }
 
 /** Livres proches des goûts, disponibles en français. */
