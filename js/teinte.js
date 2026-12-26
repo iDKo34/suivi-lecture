@@ -35,6 +35,13 @@ export function shades({ h, s }) {
   };
 }
 
+/** « hsl(h s% l%) » → « #rrggbb », pour le widget Android qui ne lit pas hsl. */
+export function hex(css) {
+  const [h, s, l] = css.match(/[\d.]+/g).map(Number); const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+  const part = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+  return `#${part(0)}${part(8)}${part(4)}`;
+}
+
 let known = {};
 try { known = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* simple cache */ }
 const asked = new Set();

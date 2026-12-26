@@ -7,7 +7,7 @@ import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist 
 import { search, byIsbn, discover, details } from './api.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
-import { tint, learn } from './teinte.js';
+import { tint, learn, hex } from './teinte.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view'); const sheet = $('#sheet'); const toastEl = $('#toast');
@@ -52,16 +52,24 @@ function toast(text, undo) {
   if (undo) $('button', toastEl).onclick = () => { toastEl.textContent = ''; undo(); };
   toastTimer = setTimeout(() => { toastEl.textContent = ''; }, undo ? 7000 : 3500);
 }
+/** Donne au widget les livres en cours, avec les couleurs de leur couverture. */
+function publishShelf() {
+  if (!native.isNative) return;
+  native.publish(widgetBooks(state.books).map((w) => {
+    const b = get(w.id); const t = tint(b.cover, tintName(b));
+    return { ...w, deep: hex(t.deep), light: hex(t.light), on: hex(t.on) };
+  }));
+}
 function commit() {
   if (!save()) toast('Enregistrement impossible : le stockage du téléphone est plein.');
-  native.publish(widgetBooks(state.books));
+  publishShelf();
 }
 /** Reprend ce qui a été fait depuis le widget, avant tout affichage. */
 function syncWidget() {
   if (!native.isNative) return false;
   const changed = applyWidget(state.books, native.takePending());
   if (changed) save();
-  native.publish(widgetBooks(state.books));
+  publishShelf();
   return changed;
 }
 
@@ -605,13 +613,16 @@ function dressPage(name = route().name, id = route().id) {
 /** Cherche les couleurs manquantes, puis repeint sans redessiner la page : une saisie en cours est gardée. */
 async function learnTints() {
   const urls = [...new Set([...document.querySelectorAll('[data-tint]')].map((el) => el.dataset.tint).filter(Boolean))];
+  let news = false;
   await Promise.all(urls.map(async (url) => {
     if (!await learn(url)) return;
+    news = true;
     document.querySelectorAll('[data-tint]').forEach((el) => {
       if (el.dataset.tint === url) Object.entries(tint(url, el.dataset.name)).forEach(([k, v]) => el.style.setProperty(`--${k}`, v));
     });
     dressPage();
   }));
+  if (news) publishShelf();
 }
 
 // ---------- Navigation ----------
