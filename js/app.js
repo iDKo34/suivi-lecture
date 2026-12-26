@@ -8,6 +8,7 @@ import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist 
 import { search, byIsbn, discover, details, seriesOf, tomesOf, builtin } from './api.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
+import * as kobo from './kobo.js';
 import { tint, learn, learned, unreadable, hex } from './teinte.js';
 import { photoSrc, newPhoto, keepPhoto, prunePhotos, photosOf, restorePhotos, openImage, openCamera, snapshot, cropper } from './photo.js';
 
@@ -627,6 +628,7 @@ function settings() {
       <label class="f top" style="width:140px">Heure<input type="time" id="time" value="${r.time}"></label>
       <div class="row top"><button class="btn" data-act="cal-google">Google Agenda</button><button class="btn" data-act="cal-ics">Autre agenda</button></div></section>
     ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
+    <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button></section>
     <section><h2>Sauvegarde</h2><p class="soft small">Tes livres sont seulement sur ce téléphone. ${state.lastExport ? `Dernière sauvegarde le ${fdate(state.lastExport)}.` : 'Aucune sauvegarde pour l’instant.'}</p>
       <div class="row top"><button class="btn main" data-act="export">Enregistrer une sauvegarde</button><button class="btn" data-act="import">Reprendre une sauvegarde</button></div></section>
     ${Object.keys(state.dismissed).length ? h`<section><h2>Conseils écartés</h2><p class="soft small">Un livre écarté revient au bout de 30 jours.</p><button class="btn top" data-act="undismiss">Tout proposer à nouveau</button></section>` : ''}
@@ -801,6 +803,111 @@ function restore() {
   toast(`${n2(state.books.length, 'livre repris', 'livres repris')}.${lost ? ` Plus de place pour ${n2(lost, 'photo')} de couverture.` : ''}`, () => { replaceState(before); restorePhotos(photosBefore); commit(); render(); });
 }
 
+// ---------- Import de la Kobo ----------
+let fromKobo = null; // { rows, same, closed }, voir `plan` dans kobo.js
+const KOBO_ERRORS = {
+  absent: 'Ce dossier n’est pas celui de la Kobo. Choisis KOBOeReader lui-même, pas un de ses dossiers.',
+  debranchee: 'La Kobo n’est pas joignable. Vérifie le câble et touche « Connecter » sur la liseuse.',
+  illisible: 'Le fichier de la Kobo n’est pas lisible. Débranche-la, rebranche-la, puis réessaie.',
+};
+function koboStart() {
+  if (native.readsKobo && native.koboKnown()) { koboRead(); return; }
+  koboHelp();
+}
+function koboHelp(error = '') {
+  sheet.dataset.kind = 'kobo';
+  openSheet(h`<div class="stack"><h2>Importer ma Kobo</h2>${error && h`<p role="alert">${error}</p>`}
+    ${native.readsKobo ? h`<ol class="steps"><li>Branche la Kobo au téléphone avec un câble USB-C.</li><li>Sur la Kobo, touche <b>Connecter</b>.</li>
+        <li>Touche le bouton ci-dessous. Dans la fenêtre qui s’ouvre, choisis <b>KOBOeReader</b> dans le menu ☰, puis <b>Utiliser ce dossier</b>.</li></ol>
+      ${error && native.koboKnown() ? h`<button class="btn main wide" data-act="kobo-read">Réessayer</button><button class="btn wide" data-act="kobo-choose">Choisir la Kobo à nouveau</button>`
+        : h`<button class="btn main wide" data-act="kobo-choose">Choisir la Kobo</button>`}
+      <button class="btn quiet wide" data-act="kobo-file">J’ai déjà copié le fichier</button>`
+    : h`<ol class="steps"><li>Branche la Kobo et touche <b>Connecter</b> sur son écran.</li><li>Ouvre son dossier caché <b>.kobo</b>.</li><li>Choisis le fichier <b>KoboReader.sqlite</b>, ou une copie.</li></ol>
+      <button class="btn main wide" data-act="kobo-file">Choisir le fichier</button>`}
+    <button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+}
+function koboRead(choose = false) {
+  koboWait(); native.openKobo(kobo.COLUMNS, kobo.BOOKS, choose);
+}
+function koboWait() {
+  sheet.dataset.kind = 'kobo';
+  openSheet(h`<div class="stack"><h2>Importer ma Kobo</h2><p class="soft" role="status">Lecture de la Kobo en cours…</p><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+}
+/** Réponse de l'appli Android : { rows } ou { error }. Ignorée si le panneau a été fermé entre-temps. */
+window.lectureKobo = (r) => {
+  if (!sheet.open || sheet.dataset.kind !== 'kobo') return;
+  if (r.rows) koboFound(r.rows); else koboHelp(KOBO_ERRORS[r.error] || '');
+};
+function koboFile() {
+  const input = document.createElement('input'); input.type = 'file'; // sans filtre : les téléphones ne connaissent pas ce type de fichier
+  input.onchange = async () => {
+    koboWait();
+    try { const rows = await kobo.readFile(input.files[0]); if (sheet.open && sheet.dataset.kind === 'kobo') koboFound(rows); } catch (e) { if (sheet.open) koboHelp(e.message); }
+  };
+  input.click();
+}
+function koboFound(rows) {
+  fromKobo = kobo.plan(kobo.koboBooks(rows), state.books);
+  koboSheet(); sheet.scrollTop = 0;
+}
+const koboState = (k) => (k.status === 'lu' ? 'Lu' : `${k.pct} %`);
+const bookState = (b) => (b.status === 'encours' ? `${progress(b)} %` : STATUSES[b.status]);
+function koboRow({ k, target, sure, on }, i) {
+  const b = target && get(target); const same = b && kobo.advance(b, k) === b;
+  const change = !b ? `Nouveau, ${koboState(k).toLowerCase()}` : same ? `Déjà à jour, ${bookState(b).toLowerCase()}` : `${bookState(b)} → ${koboState(k)}`;
+  return h`<div class="koboRow"><label><input type="checkbox" data-kobo="${i}" ${on ? 'checked' : ''} ${same ? 'disabled' : ''}><span><b>${b ? label(b) : label(k)}</b>
+      ${b && norm(k.raw) !== norm(b.title) && norm(k.raw) !== norm(label(b)) ? h`<span class="small soft">Sur la Kobo : ${k.raw}</span>` : !b && h`<span class="small soft">${k.authors.join(', ')}</span>`}
+      <span class="small num">${change}${b && !same && kobo.goesBack(b, k) ? ', la Kobo est en retrait' : ''}</span></span></label>
+    ${sure && b ? '' : h`<select data-kobo-to="${i}" aria-label="Fiche pour ${k.raw}"><option value="">Nouveau livre</option>${[...state.books].sort(bySeries).map((o) =>
+      h`<option value="${o.id}" ${o.id === target ? 'selected' : ''}>${label(o)}</option>`)}</select>`}</div>`;
+}
+function koboSheet() {
+  const { rows, same, closed } = fromKobo; const n = rows.filter((r) => r.on).length;
+  const rest = [same && `${n2(same, 'livre')} déjà à jour.`, closed && `${n2(closed, 'livre jamais ouvert', 'livres jamais ouverts')} sur la Kobo, laissé${closed > 1 ? 's' : ''} de côté.`].filter(Boolean).join(' ');
+  openSheet(h`<div class="stack"><h2>${rows.length ? 'Ce que dit ta Kobo' : 'Rien de nouveau sur la Kobo'}</h2>
+    ${rows.length ? h`<p class="small soft">Coche ce que tu veux reprendre. Si un livre est mal reconnu, choisis sa fiche dans la liste.</p><div>${rows.map(koboRow)}</div>` : ''}
+    ${rest && h`<p class="small soft">${rest}</p>`}
+    ${rows.length ? h`<button class="btn main wide" data-act="kobo-apply" ${n ? '' : 'disabled'}>${n ? `Reprendre ${n2(n, 'livre')}` : 'Reprendre'}</button>` : ''}
+    <button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+}
+/** Une fiche ne reçoit qu'un livre de la Kobo : la dernière ligne choisie l'emporte. */
+function koboAim(i, id) {
+  const { rows } = fromKobo;
+  rows.forEach((r, j) => { if (id && j !== i && r.target === id) rows[j] = { ...kobo.aim(r.k, null, false), on: false }; });
+  rows[i] = { ...kobo.aim(rows[i].k, id && get(id)), sure: false };
+  koboSheet();
+}
+function koboApply() {
+  const before = structuredClone(state); const added = []; const done = [];
+  for (const { k, target } of fromKobo.rows.filter((r) => r.on)) {
+    const i = state.books.findIndex((b) => b.id === target);
+    // Le calendrier note le jour de lecture donné par la liseuse, pas celui de l'import.
+    if (k.readAt && k.readAt <= Date.now() && (i < 0 ? k.status === 'encours' : !kobo.goesBack(state.books[i], k))) markDay(state.days, k.readAt);
+    if (i < 0) { added.push(addBook(kobo.fresh(k))); continue; }
+    const old = state.books[i]; state.books[i] = kobo.advance(old, k);
+    if (state.books[i].status === 'lu' && old.status !== 'lu') done.push(state.books[i]);
+  }
+  const n = fromKobo.rows.filter((r) => r.on).length; fromKobo = null;
+  commit(); dressAdded(added);
+  // Un livre fini sur la liseuse appelle sa note, comme dans l'appli. Le panneau reste ouvert : sa fermeture viderait la suite.
+  const last = done.filter((b) => !b.rating).sort((x, y) => y.finishedAt - x.finishedAt)[0];
+  if (last) { finish(last.id); return; }
+  closeSheet();
+  toast(`${n2(n, 'livre repris', 'livres repris')} de la Kobo.`, () => { replaceState(before); commit(); render(); });
+}
+/** Cherche la couverture des livres venus de la Kobo, qui ne donne que titre et auteur. */
+async function dressAdded(books) {
+  for (const { id } of books) {
+    const b = get(id); if (!b || b.cover || !navigator.onLine) continue;
+    try {
+      const got = await details(b); const i = state.books.findIndex((x) => x.id === id);
+      if (!got || i < 0 || state.books[i].cover) continue;
+      state.books[i] = { ...state.books[i], cover: got.cover, pages: state.books[i].pages || got.pages || null, isbn: state.books[i].isbn || got.isbn || '' };
+      commit(); showTidied();
+    } catch { /* catalogue injoignable : la couverture dessinée suffit */ }
+  }
+}
+
 // ---------- Actions ----------
 const press = (el) => { [...el.parentElement.children].forEach((c) => c.setAttribute('aria-pressed', c === el)); };
 const paintStars = (el, n) => { const box = el.closest('.stars').parentElement; const old = el.closest('.stars'); old.outerHTML = starPicker(n); $(`[data-v="${n || 1}"]`, box.querySelector('.stars'))?.focus(); };
@@ -823,6 +930,7 @@ const ACTIONS = {
   'read-day': (v) => { if (state.days.includes(v)) state.days = state.days.filter((d) => d !== v); else state.days.push(v); commit(); render(); },
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
   progress: progressSheet, finish, series: seriesSheet,
+  kobo: koboStart, 'kobo-read': () => koboRead(), 'kobo-choose': () => koboRead(true), 'kobo-file': koboFile, 'kobo-apply': koboApply,
   cover: coverSheet, 'cover-camera': coverCamera, 'cover-file': coverFile, 'cover-none': () => setCover(''),
   'cover-snap': () => { const pic = snapshot($('video', sheet)); endCamera(); adjustCover(pic); },
   'cover-use': () => setCover(newPhoto(cut())),
@@ -896,6 +1004,9 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  const { kobo: row, koboTo } = e.target.dataset;
+  if (row && fromKobo) { fromKobo.rows[row].on = e.target.checked; koboSheet(); $(`[data-kobo="${row}"]`, sheet)?.focus(); }
+  if (koboTo && fromKobo) { koboAim(Number(koboTo), e.target.value); $(`[data-kobo-to="${koboTo}"]`, sheet)?.focus(); }
   if (e.target.id === 'year') { ui.year = Number(e.target.value); ui.month = null; render(); }
   if (e.target.id === 'taste-year') { ui.taste = e.target.value === 'tout' ? 'tout' : Number(e.target.value); ui.all = false; render(); }
   if (e.target.closest?.('#book') && ['series', 'volume'].includes(e.target.name) && ui.draft) { delete ui.draft.ref; $('#d-series').innerHTML = put(draftSeries()); fillSeries(ui.draft); }

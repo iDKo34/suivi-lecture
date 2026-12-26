@@ -161,6 +161,13 @@ details summary { cursor: pointer; min-height: 44px; display: flex; align-items:
 .tile .state { display: block; margin-top: 6px; color: var(--soft); } .tile em { font-style: normal; color: var(--accent); font-weight: 600; } .tile .starline { letter-spacing: 0; }
 @media (min-width: 520px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } }
 
+/* Import de la Kobo */
+.steps { margin: 0; padding-left: 22px; } .steps li { padding: 4px 0; }
+.koboRow { padding: 12px 0; border-top: 1px solid var(--line); }
+.koboRow label { display: flex; gap: 14px; align-items: center; min-height: 48px; } .koboRow label > span { flex: 1; min-width: 0; } .koboRow label span span { display: block; margin-top: 2px; }
+.koboRow input { flex: none; width: 24px; height: 24px; min-height: 0; accent-color: var(--accent); }
+.koboRow select { margin-top: 8px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; min-height: 48px; width: 100%; }
+
 /* Étagères */
 .switch { display: flex; padding: 3px; border-radius: 24px; background: var(--card); }
 .switch button { min-height: 42px; padding: 0 12px; border-radius: 21px; font-size: .84rem; color: var(--soft); }

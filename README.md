@@ -20,12 +20,15 @@ Aucune étape de construction.
 | `js/scan.js` | Lecture du code-barres |
 | `js/teinte.js` | Couleur dominante des couvertures, appliquée aux écrans |
 | `js/photo.js` | Couvertures photographiées ou choisies : cadrage, stockage à part, sauvegarde |
+| `js/kobo.js` | Import d'une liseuse Kobo : lecture de sa base et rapprochement avec les livres |
 | `js/app.js` | Écrans et actions |
 | `sw.js` | Fonctionnement hors ligne ; ajouter ici tout nouveau fichier |
 
 La clé Google Books de `js/api.js` est visible, et c'est voulu : Google la limite à l'API Books et à l'adresse https://idko34.github.io/suivi-lecture/ (projet « Lecture » de Google Cloud, sans facturation). Une copie servie ailleurs, même en local, n'a donc que les résultats d'Open Library.
 
 `vendor/zxing.min.js` : [ZXing](https://github.com/zxing-js/library) 0.21.3, licence jointe.
+
+`vendor/sql-wasm.*` : [sql.js](https://github.com/sql-js/sql.js) 1.17.0, licence jointe. Chargé seulement pour lire un fichier `KoboReader.sqlite` choisi à la main.
 
 `fonts/` : [Figtree](https://github.com/erikdkennedy/figtree) et [Barlow Condensed](https://github.com/jpt/barlow), licences jointes.
 
@@ -34,5 +37,7 @@ La clé Google Books de `js/api.js` est visible, et c'est voulu : Google la limi
 `android/` contient une petite appli qui affiche la version en ligne et ajoute un widget « Livre en cours ». Une mise à jour du site suffit pour l'appli ; seul un changement dans `android/` demande un nouvel APK (augmenter `versionCode`).
 
 APK signé à installer : [lecture.apk](https://idko34.github.io/suivi-lecture/lecture.apk).
+
+Depuis la version 1.4, l'appli lit aussi une Kobo branchée au téléphone (`Kobo.java`) : elle copie la base de la liseuse dans son cache, en tire la liste des livres, puis efface la copie. Elle n'a qu'un accès en lecture. Ne jamais déposer ici la base d'une vraie liseuse.
 
 La page web reste la référence. À chaque enregistrement elle publie les livres en cours au widget (`js/native.js`), et reprend à l'ouverture les avancées faites depuis l'écran d'accueil. GitHub Actions fabrique l'APK non signé et teste le widget sur un téléphone simulé. La clé de signature n'est pas dans ce dépôt.

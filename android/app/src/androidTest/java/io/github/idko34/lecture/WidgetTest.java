@@ -68,6 +68,45 @@ public class WidgetTest {
         in.runOnMainSync(a::finish);
     }
 
+    /** Une fausse liseuse : choix du dossier, lecture du dossier caché, puis relecture sans rien redemander. */
+    @Test public void lireUneKobo() throws Exception {
+        File made = new File(c.getExternalFilesDir(null), "kobo-essai.sqlite");
+        try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(made, null)) {
+            db.execSQL("CREATE TABLE content (ContentID TEXT, ContentType TEXT, BookID TEXT, Title TEXT, Attribution TEXT, ReadStatus INTEGER, ___PercentRead INTEGER)");
+            db.execSQL("INSERT INTO content VALUES ('file:///mnt/onboard/Dune.epub', '6', NULL, 'Dune', 'Frank Herbert', 1, 57)");
+            db.execSQL("INSERT INTO content VALUES ('ch1', '9', 'file:///mnt/onboard/Dune.epub', 'ch1', NULL, 1, 12)");
+        }
+        d.executeShellCommand("mkdir -p /sdcard/KOBOeReader/.kobo");
+        // Par l'entrée standard : l'interpréteur de commandes n'a pas le droit de lire une base créée par l'appli.
+        android.os.ParcelFileDescriptor[] io = in.getUiAutomation().executeShellCommandRw("dd of=/sdcard/KOBOeReader/.kobo/KoboReader.sqlite");
+        try (java.io.OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(io[1])) { java.nio.file.Files.copy(made.toPath(), out); }
+        try (java.io.InputStream end = new android.os.ParcelFileDescriptor.AutoCloseInputStream(io[0])) { while (end.read() >= 0) { } }
+        made.delete();
+        assertTrue("la fausse liseuse est en place", d.executeShellCommand("ls -a /sdcard/KOBOeReader/.kobo").contains("KoboReader.sqlite"));
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        assertEquals("false", js(a, "LectureNative.koboKnown()"));
+        String ask = "window.recu = null; window.lectureKobo = (r) => { window.recu = r; };"
+                + " LectureNative.openKobo(JSON.stringify(['Title', 'ISBN', '___PercentRead']), \"ContentType = 6 AND BookID IS NULL AND ReadStatus > 0\", false); 0";
+        js(a, ask);
+        Thread.sleep(4000);
+        shot("9-kobo-dossier");
+        find(By.text("KOBOeReader"), "dossier de la Kobo").click();
+        find(By.text(Pattern.compile("(?i)use this folder")), "utiliser ce dossier").click();
+        find(By.text(Pattern.compile("(?i)allow")), "autoriser").click();
+        until(a, "!!window.recu");
+        assertEquals("null", js(a, "recu.error ?? null"));
+        assertEquals("\"[{\\\"Title\\\":\\\"Dune\\\",\\\"___PercentRead\\\":\\\"57\\\"}]\"", js(a, "JSON.stringify(recu.rows)"));
+        assertEquals("true", js(a, "LectureNative.koboKnown()"));
+        js(a, ask);
+        until(a, "recu?.rows?.length === 1");
+        // Liseuse débranchée : l'accès reste, la réponse le dit.
+        d.executeShellCommand("rm -r /sdcard/KOBOeReader");
+        js(a, ask);
+        until(a, "recu?.error === 'debranchee'");
+        in.runOnMainSync(a::finish);
+    }
+
     @Test public void widgetEtAppliRestentAccordes() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");

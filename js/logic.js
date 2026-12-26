@@ -443,6 +443,7 @@ export function cleanBook(raw, now = Date.now()) {
     cover: isPhoto(r.cover) || /^https:\/\//i.test(str(r.cover, 1000)) ? str(r.cover, 1000) : '',
     addedAt: date(r.addedAt) || now, startedAt: date(r.startedAt), finishedAt: date(r.finishedAt),
     updatedAt: date(r.updatedAt) || now,
+    ...(str(r.kobo) ? { kobo: str(r.kobo) } : {}), // le livre de la liseuse déjà relié à cette fiche
   };
 }
 export const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
