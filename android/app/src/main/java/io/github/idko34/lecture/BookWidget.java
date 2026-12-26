@@ -55,10 +55,10 @@ public class BookWidget extends AppWidgetProvider {
         }
         Bitmap cover = Covers.cached(c, b.cover);
         v.setImageViewBitmap(R.id.cover, cover != null ? cover : Covers.drawn(b.title, b.light, b.on));
-        SpannableString page = new SpannableString(b.big() + b.small());
-        page.setSpan(new RelativeSizeSpan(0.3f), b.big().length(), page.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        page.setSpan(new ForegroundColorSpan(c.getColor(R.color.soft)), b.big().length(), page.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        v.setTextViewText(R.id.page, page);
+        SpannableString big = new SpannableString(b.big() + b.small());
+        big.setSpan(new RelativeSizeSpan(0.3f), b.big().length(), big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        big.setSpan(new ForegroundColorSpan(c.getColor(R.color.soft)), b.big().length(), big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        v.setTextViewText(R.id.page, big);
         v.setProgressBar(R.id.bar, 100, b.percent(), false);
         String unit = b.pct ? "\u00a0%" : "";
         v.setTextViewText(R.id.one, "+1" + unit);
