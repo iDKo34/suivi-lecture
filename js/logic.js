@@ -1,0 +1,381 @@
+// Règles de l'appli, sans affichage ni réseau : tout ici est testable avec `npm test`.
+
+export const STATUSES = { encours: 'En cours', alire: 'À lire', lu: 'Lu', abandonne: 'Abandonné' };
+export const KINDS = { roman: 'Roman', bd: 'BD', manga: 'Manga', comic: 'Comics' };
+export const GENRES = [
+  'Fantasy', 'Science-fiction', 'Policier', 'Horreur', 'Aventure', 'Historique',
+  'Romance', 'Humour', 'Super-héros', 'Contemporain', 'Classique', 'Essai',
+];
+
+const DAY = 86400000;
+
+export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+export const bookKey = (b) => (b.series && b.volume != null
+  ? `${norm(b.series)}#${b.volume}`
+  : `${norm(b.title)}|${norm(b.authors?.[0])}`);
+
+export const label = (b) => {
+  if (!b.series) return b.title;
+  if (b.volume == null) return b.title || b.series;
+  return `${b.series}, tome ${b.volume}`;
+};
+
+/** « One Piece, tome 3 : L'orage » → { series, volume, title } */
+export function parseTitle(raw) {
+  const text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  const m = text.match(/^(.+?)[\s,:(\[–—-]+(?:tome|vol(?:ume)?\.?|t\.?|n°|#)\s*(\d{1,3})(?!\d)\)?\]?(.*)$/i);
+  if (!m) return { title: text, series: '', volume: null };
+  const series = m[1].replace(/[\s,:(–—-]+$/, '');
+  const rest = m[3].replace(/^[\s,:.)\]–—-]+/, '').trim();
+  return { title: rest || `${series}, tome ${Number(m[2])}`, series, volume: Number(m[2]) };
+}
+
+export function validIsbn(raw) {
+  const s = String(raw ?? '').replace(/[\s-]/g, '').toUpperCase();
+  if (/^97[89]\d{10}$/.test(s)) {
+    const sum = [...s].reduce((t, c, i) => t + Number(c) * (i % 2 ? 3 : 1), 0);
+    return sum % 10 === 0 ? s : null;
+  }
+  if (/^\d{9}[\dX]$/.test(s)) {
+    const sum = [...s].reduce((t, c, i) => t + (c === 'X' ? 10 : Number(c)) * (10 - i), 0);
+    return sum % 11 === 0 ? s : null;
+  }
+  return null;
+}
+
+const GENRE_RULES = [
+  ['Super-héros', /super.?h[eé]ro|marvel|dc comics|batman|spider.?man/i],
+  ['Science-fiction', /science.?fiction|dystop|cyberpunk|space opera/i],
+  ['Fantasy', /fantas[yt]|magic|magie|wizard|dragon/i],
+  ['Policier', /polic|detective|myster|crime|thriller|suspense/i],
+  ['Horreur', /horr|vampire|zombie|ghost/i],
+  ['Romance', /romance|love stor|amour/i],
+  ['Humour', /humou?r|comique/i],
+  ['Historique', /histori/i],
+  ['Aventure', /adventure|aventure|pirate/i],
+  ['Essai', /essay|essai|philosoph|biograph/i],
+];
+export function guessGenres(subjects = []) {
+  const text = subjects.join(' | ');
+  return GENRE_RULES.filter(([, re]) => re.test(text)).map(([g]) => g).slice(0, 3);
+}
+export function guessKind(subjects = [], extra = '') {
+  const text = `${subjects.join(' | ')} | ${extra}`;
+  if (/manga|shonen|sh[oō]nen|shojo|seinen|gl[eé]nat manga|kana|ki-oon|pika|kurokawa/i.test(text)) return 'manga';
+  if (/marvel|dc comics|urban comics|super.?hero/i.test(text)) return 'comic';
+  if (/bandes? dessin|comic|graphic novel|dargaud|dupuis|delcourt|casterman|lombard/i.test(text)) return 'bd';
+  return 'roman';
+}
+
+export function progress(b) {
+  if (b.status === 'lu') return 100;
+  if (b.unit === 'pct') return clamp(Math.round(b.pct || 0), 0, 100);
+  return b.pages ? clamp(Math.round(((b.page || 0) / b.pages) * 100), 0, 100) : 0;
+}
+export const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+
+/** Applique un changement de statut avec les dates qui vont avec. */
+export function withStatus(b, status, now = Date.now()) {
+  const next = { ...b, status };
+  if (status === 'alire') Object.assign(next, { startedAt: null, finishedAt: null, page: 0, pct: 0 });
+  if (status === 'encours') Object.assign(next, { startedAt: b.startedAt || now, finishedAt: null });
+  if (status === 'lu') Object.assign(next, { startedAt: b.startedAt || now, finishedAt: b.finishedAt || now, page: b.pages || b.page || 0, pct: 100 });
+  if (status === 'abandonne') next.finishedAt = null;
+  // Relire un livre terminé repart de zéro.
+  if (status === 'encours' && b.status === 'lu') Object.assign(next, { page: 0, pct: 0, startedAt: now });
+  next.updatedAt = now;
+  return next;
+}
+
+// ---------- Goûts ----------
+
+function opinion(b) {
+  if (b.status === 'abandonne') return b.rating ? Math.min(b.rating - 3, -1) : -1.5;
+  return b.rating ? b.rating - 3 : 0;
+}
+function features(b) {
+  return [
+    ...(b.authors || []).map((a) => ['a', norm(a)]),
+    ...(b.genres || []).map((g) => ['g', g]),
+    ['k', b.kind],
+  ].filter(([, v]) => v);
+}
+
+export function taste(books) {
+  const map = new Map();
+  for (const b of books) {
+    const w = opinion(b);
+    if (!w) continue;
+    for (const [t, v] of features(b)) {
+      const k = `${t}:${v}`;
+      const e = map.get(k) || { sum: 0, n: 0, best: null };
+      e.sum += w; e.n += 1;
+      if (w > 0 && (!e.best || w > opinion(e.best))) e.best = b;
+      map.set(k, e);
+    }
+  }
+  return map;
+}
+
+const WEIGHT = { a: 1.6, g: 1, k: 0.5 };
+export function affinity(item, profile) {
+  let score = 0; let why = null; let whyGain = 0;
+  const genreCount = Math.max(1, item.genres?.length || 0);
+  for (const [t, v] of features(item)) {
+    const e = profile.get(`${t}:${v}`);
+    if (!e) continue;
+    const gain = WEIGHT[t] * (e.sum / (e.n + 1)) / (t === 'g' ? genreCount : 1);
+    score += gain;
+    if (gain > whyGain && e.best) { whyGain = gain; why = { type: t, value: v, book: e.best }; }
+  }
+  return { score, why };
+}
+
+const quoted = (b) => `«\u00a0${label(b)}\u00a0»`;
+const stars = (n) => `${n} étoile${n > 1 ? 's' : ''}`;
+const praise = (b) => `${quoted(b)}, noté ${stars(b.rating)}`;
+function whyText(why) {
+  if (!why) return '';
+  if (why.type === 'a') return `Du même auteur que ${praise(why.book)}.`;
+  if (why.type === 'g') return `${why.value}, comme ${praise(why.book)}.`;
+  return `${KINDS[why.value]}, comme ${praise(why.book)}.`;
+}
+function waited(ts, now) {
+  const d = Math.floor((now - ts) / DAY);
+  if (d < 14) return '';
+  return d < 60 ? `${Math.floor(d / 7)} semaines` : `${Math.floor(d / 30)} mois`;
+}
+
+// ---------- Séries ----------
+
+export function seriesMap(books) {
+  const map = new Map();
+  for (const b of books) {
+    if (!b.series || b.volume == null) continue;
+    const k = norm(b.series);
+    if (!map.has(k)) map.set(k, { key: k, name: b.series, books: [] });
+    map.get(k).books.push(b);
+  }
+  for (const s of map.values()) s.books.sort((x, y) => x.volume - y.volume);
+  return map;
+}
+
+/** Le tome à lire après le dernier tome lu, ou null si la série est finie, en pause ou abandonnée. */
+export function nextInSeries(series, totals = {}) {
+  const { books } = series;
+  const read = books.filter((b) => b.status === 'lu');
+  if (!read.length || books.some((b) => b.status === 'encours')) return null;
+  const last = read[read.length - 1];
+  if (books.some((b) => b.status === 'abandonne' && b.volume >= last.volume)) return null;
+  const volume = Math.floor(last.volume) + 1;
+  const owned = books.find((b) => b.volume > last.volume && b.volume <= volume);
+  if (owned) return { item: owned, last, known: true };
+  if (totals[series.key] && volume > totals[series.key]) return null;
+  return {
+    known: false,
+    last,
+    item: {
+      title: `${series.name}, tome ${volume}`, series: series.name, volume, authors: last.authors || [],
+      kind: last.kind, genres: last.genres || [], format: last.format, owned: false, cover: '',
+    },
+  };
+}
+
+// ---------- Recommandations ----------
+
+/**
+ * Trois choix au plus : une suite, un livre de la pile, une découverte, puis les meilleurs restants.
+ * `after` : livre qu'on vient de finir ; sa suite passe alors en premier.
+ */
+export function recommend({ books, totals = {}, dismissed = {}, catalog = [] }, { after = null, now = Date.now(), count = 3 } = {}) {
+  const profile = taste(books);
+  const hidden = (item) => (dismissed[bookKey(item)] || 0) > now;
+  const series = seriesMap(books);
+  const pool = [];
+  const nextIds = new Set();
+
+  for (const s of series.values()) {
+    const n = nextInSeries(s, totals);
+    if (!n) continue;
+    if (n.known) nextIds.add(n.item.id);
+    const isAfter = after && norm(after.series) === s.key;
+    if (hidden(n.item)) continue;
+    const lastOpinion = opinion(n.last);
+    if (lastOpinion < 0) continue; // tome mal noté : on n'insiste pas
+    const rated = n.last.rating ? ` après le tome ${n.last.volume}, noté ${stars(n.last.rating)}` : ` après le tome ${n.last.volume}`;
+    pool.push({
+      source: 'suite', item: n.item, known: n.known, first: isAfter,
+      score: 1 + lastOpinion + affinity(n.item, profile).score * 0.5 + (n.known && n.item.owned ? 0.6 : 0),
+      reason: `La suite de ta série${rated}.${n.known && n.item.owned ? ' Tu l’as déjà.' : ''}`,
+    });
+  }
+
+  for (const b of books) {
+    if (b.status !== 'alire' || nextIds.has(b.id) || hidden(b)) continue;
+    const s = b.series && b.volume != null ? series.get(norm(b.series)) : null;
+    // Jamais un tome 4 si le 3 n'est pas lu, ni la suite d'une série laissée en route.
+    if (s && s.books.some((o) => o.volume < b.volume && o.status !== 'lu')) continue;
+    if (s && s.books.some((o) => o.status === 'encours' || o.status === 'abandonne')) continue;
+    if (s && s.books.some((o) => o.status === 'lu' && opinion(o) < 0)) continue;
+    const { score, why } = affinity(b, profile);
+    const wait = waited(b.addedAt || now, now);
+    const reason = [whyText(why), wait ? `Dans ta pile depuis ${wait}.` : (why ? '' : 'Il t’attend dans ta pile à lire.')]
+      .filter(Boolean).join(' ');
+    pool.push({
+      source: 'pile', item: b, known: true, reason,
+      score: score + (b.owned ? 0.5 : 0) + Math.min(0.5, (now - (b.addedAt || now)) / DAY / 180),
+    });
+  }
+
+  const have = new Set(books.flatMap((b) => [bookKey(b), norm(b.title), norm(b.series)]).filter(Boolean));
+  const kinds = new Set(books.map((b) => b.kind));
+  for (const c of catalog) {
+    if (hidden(c) || have.has(bookKey(c)) || have.has(norm(c.title)) || (c.series && have.has(norm(c.series)))) continue;
+    const { score, why } = affinity(c, profile);
+    if (score < -0.3) continue;
+    pool.push({
+      source: 'decouverte', item: c, known: false,
+      score: score + (kinds.has(c.kind) ? 0.2 : 0) - (kinds.size && !kinds.has(c.kind) ? 0.4 : 0),
+      reason: [whyText(why) || 'Une valeur sûre pour démarrer, tes notes affineront la suite.', c.pitch].filter(Boolean).join(' '),
+    });
+  }
+
+  pool.sort((x, y) => y.score - x.score || norm(x.item.title).localeCompare(norm(y.item.title)));
+  const picked = [];
+  const usedSeries = new Set();
+  const take = (c) => {
+    if (!c || picked.length >= count || picked.includes(c)) return;
+    const sk = norm(c.item.series) || bookKey(c.item);
+    if (usedSeries.has(sk)) return;
+    usedSeries.add(sk); picked.push(c);
+  };
+  take(pool.find((c) => c.first));
+  for (const source of ['suite', 'pile', 'decouverte']) {
+    if (!picked.some((p) => p.source === source)) take(pool.find((c) => c.source === source));
+  }
+  pool.forEach(take);
+  return picked;
+}
+
+/** Ce qu'on demande au catalogue en ligne, d'après les goûts. */
+export function discoveryQueries(books) {
+  const rows = [...taste(books)].map(([k, e]) => ({ type: k[0], value: k.slice(2), score: e.sum / (e.n + 1), best: e.best }))
+    .filter((r) => r.score > 0).sort((a, b) => b.score - a.score);
+  const authors = rows.filter((r) => r.type === 'a').slice(0, 2)
+    .map((r) => ({ type: 'author', value: r.best.authors.find((a) => norm(a) === r.value) || r.value, kind: r.best.kind }));
+  const genres = rows.filter((r) => r.type === 'g').slice(0, 2)
+    .map((r) => ({ type: 'genre', value: r.value, kind: r.best.kind }));
+  return [...authors, ...genres];
+}
+
+// ---------- Statistiques ----------
+
+export function stats(books, year) {
+  const done = books.filter((b) => b.status === 'lu' && b.finishedAt && new Date(b.finishedAt).getFullYear() === year);
+  const months = Array(12).fill(0);
+  done.forEach((b) => { months[new Date(b.finishedAt).getMonth()] += 1; });
+  const rated = done.filter((b) => b.rating);
+  const kinds = Object.keys(KINDS).map((k) => ({ kind: k, n: done.filter((b) => b.kind === k).length }))
+    .filter((k) => k.n).sort((a, b) => b.n - a.n);
+  return {
+    count: done.length, months, kinds,
+    pages: done.reduce((t, b) => t + (b.pages || 0), 0),
+    average: rated.length ? rated.reduce((t, b) => t + b.rating, 0) / rated.length : null,
+    best: [...rated].sort((a, b) => b.rating - a.rating || b.finishedAt - a.finishedAt).slice(0, 3),
+  };
+}
+
+/** Avance ou retard, en livres, sur l'objectif de l'année en cours. */
+export function goalPace(goal, count, now = new Date()) {
+  const start = new Date(now.getFullYear(), 0, 1);
+  const end = new Date(now.getFullYear() + 1, 0, 1);
+  const expected = goal * ((now - start) / (end - start));
+  return Math.trunc(count - expected);
+}
+
+// ---------- Rappels ----------
+
+const pad = (n) => String(n).padStart(2, '0');
+const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+export function reminder({ time, days }, now = new Date()) {
+  const [h, m] = time.split(':').map(Number);
+  const at = new Date(now); at.setHours(h, m, 0, 0);
+  for (let i = 0; i < 8 && (at <= now || !days.includes(at.getDay())); i += 1) at.setDate(at.getDate() + 1);
+  const end = new Date(at.getTime() + 30 * 60000);
+  const f = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const rule = `RRULE:FREQ=WEEKLY;BYDAY=${[...days].sort().map((d) => DAYS[d]).join(',')}`;
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lecture//FR', 'BEGIN:VEVENT',
+    `UID:rappel-${at.getTime()}@lecture`, `DTSTAMP:${now.toISOString().replace(/[-:]|\.\d+/g, '')}`,
+    `DTSTART:${f(at)}`, `DTEND:${f(end)}`, rule, 'SUMMARY:Moment lecture',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Moment lecture', 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const google = `https://calendar.google.com/calendar/render?${new URLSearchParams({
+    action: 'TEMPLATE', text: 'Moment lecture', dates: `${f(at)}/${f(end)}`, recur: rule, ctz: tz })}`;
+  return { ics, google };
+}
+
+// ---------- Fiches et sauvegarde ----------
+
+const str = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const num = (v, max = 100000) => {
+  if (v === '' || v == null) return null;
+  const n = Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 && n <= max ? n : null;
+};
+const date = (v) => num(v, 1e14);
+
+/** Remet une fiche d'où qu'elle vienne (formulaire, catalogue, fichier importé) dans la forme attendue. */
+export function cleanBook(raw, now = Date.now()) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const authors = (Array.isArray(r.authors) ? r.authors : String(r.authors ?? '').split(',')).map((a) => str(a, 120)).filter(Boolean).slice(0, 6);
+  const series = str(r.series, 200);
+  const volume = series ? num(r.volume, 9999) : null;
+  return {
+    id: str(r.id, 60).replace(/[^\w-]/g, '') || uid(),
+    title: str(r.title, 300) || (series ? label({ series, volume, title: series }) : 'Sans titre'),
+    authors, series, volume,
+    kind: KINDS[r.kind] ? r.kind : 'roman',
+    genres: (Array.isArray(r.genres) ? r.genres : []).filter((g) => GENRES.includes(g)),
+    status: STATUSES[r.status] ? r.status : 'alire',
+    pages: num(r.pages, 20000) || null,
+    page: num(r.page, 20000) || 0,
+    pct: clamp(num(r.pct, 100) || 0, 0, 100),
+    unit: r.unit === 'pct' ? 'pct' : 'pages',
+    rating: clamp(Math.round(num(r.rating, 5) || 0), 0, 5),
+    review: str(r.review, 5000),
+    format: r.format === 'epub' ? 'epub' : 'papier',
+    owned: r.owned !== false,
+    isbn: validIsbn(r.isbn) || '',
+    cover: /^https:\/\//i.test(str(r.cover, 1000)) ? str(r.cover, 1000) : '',
+    addedAt: date(r.addedAt) || now, startedAt: date(r.startedAt), finishedAt: date(r.finishedAt),
+    updatedAt: date(r.updatedAt) || now,
+  };
+}
+export const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+export function emptyState() {
+  return { version: 1, books: [], totals: {}, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
+}
+export function cleanState(raw) {
+  const base = emptyState();
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const numbers = (o, max) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => num(v, max)).map(([k, v]) => [k, Number(v)]));
+  const days = Array.isArray(r.reminder?.days) ? [...new Set(r.reminder.days.filter((d) => Number.isInteger(d) && d >= 0 && d < 7))] : base.reminder.days;
+  const seen = new Set();
+  return {
+    ...base,
+    books: (Array.isArray(r.books) ? r.books : []).map((b) => cleanBook(b)).filter((b) => !seen.has(b.id) && seen.add(b.id)),
+    totals: numbers(r.totals, 9999), dismissed: numbers(r.dismissed, 1e14), goals: numbers(r.goals, 5000),
+    reminder: { time: /^([01]\d|2[0-3]):[0-5]\d$/.test(r.reminder?.time) ? r.reminder.time : base.reminder.time, days },
+    lastExport: date(r.lastExport), createdAt: date(r.createdAt) || base.createdAt,
+  };
+}
+export function readBackup(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Ce fichier n’est pas une sauvegarde lisible.'); }
+  if (!data || !Array.isArray(data.books)) throw new Error('Ce fichier ne contient pas de livres.');
+  return cleanState(data);
+}

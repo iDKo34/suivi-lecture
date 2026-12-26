@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../js/logic.js';
+import { CATALOG } from '../js/catalog.js';
+
+const NOW = new Date(2026, 5, 15, 12).getTime();
+const mk = (o) => L.cleanBook({ title: 'X', ...o }, NOW);
+const opts = { now: NOW };
+
+test('titres de tomes', () => {
+  assert.deepEqual(L.parseTitle('One Piece, tome 3 : Une vérité'), { series: 'One Piece', volume: 3, title: 'Une vérité' });
+  assert.equal(L.parseTitle('Naruto - Tome 12').volume, 12);
+  assert.equal(L.parseTitle('Berserk T07').volume, 7);
+  assert.equal(L.parseTitle('Saga Vol. 2').series, 'Saga');
+  assert.equal(L.parseTitle('Blacksad (Tome 1) - Quelque part').title, 'Quelque part');
+  for (const t of ['1984', 'Fahrenheit 451', 'Le Tome perdu', 'Terminator 2', 'Vol de nuit']) assert.equal(L.parseTitle(t).volume, null, t);
+});
+test('ISBN', () => {
+  assert.equal(L.validIsbn('978-2-07-061275-8'), '9782070612758');
+  assert.equal(L.validIsbn('9782070612759'), null);
+  assert.equal(L.validIsbn('3017620422003'), null, 'un EAN alimentaire est refusé');
+  assert.equal(L.validIsbn('080442957X'), '080442957X');
+});
+test('la suite de la série : connue, inconnue, terminée, en cours', () => {
+  const s = (books, totals) => L.nextInSeries(L.seriesMap(books).get('monster'), totals);
+  const t = (v, status, o) => mk({ series: 'Monster', volume: v, status, kind: 'manga', ...o });
+  assert.equal(s([t(1, 'lu'), t(2, 'alire')]).item.volume, 2);
+  assert.equal(s([t(1, 'lu'), t(2, 'alire')]).known, true);
+  assert.equal(s([t(1, 'lu')]).known, false);
+  assert.equal(s([t(18, 'lu')], { monster: 18 }), null);
+  assert.equal(s([t(1, 'lu'), t(2, 'encours')]), null);
+  assert.equal(s([t(1, 'lu'), t(2, 'abandonne')]), null);
+  assert.equal(s([t(1, 'alire')]), null);
+});
+test('trois choix de sources différentes, chacun avec sa raison', () => {
+  const books = [
+    mk({ title: 'Dune', authors: ['Frank Herbert'], genres: ['Science-fiction'], status: 'lu', rating: 5, finishedAt: NOW }),
+    mk({ title: 'T1', series: 'Monster', volume: 1, kind: 'manga', status: 'lu', rating: 4 }),
+    mk({ title: 'Le Messie de Dune', authors: ['Frank Herbert'], genres: ['Science-fiction'] }),
+    mk({ title: 'Autre', genres: ['Romance'] }),
+  ];
+  const r = L.recommend({ books, catalog: CATALOG }, opts);
+  assert.deepEqual(r.map((p) => p.source).sort(), ['decouverte', 'pile', 'suite']);
+  assert.ok(r.every((p) => p.reason.length > 10));
+  const pile = r.find((p) => p.source === 'pile');
+  assert.equal(pile.item.title, 'Le Messie de Dune');
+  assert.match(pile.reason, /Du même auteur que «\u00a0Dune\u00a0», noté 5 étoiles/);
+});
+test('fin de livre : le tome suivant passe en premier', () => {
+  const done = mk({ series: 'Saga', volume: 1, kind: 'comic', status: 'lu', rating: 3 });
+  const books = [done, mk({ series: 'Monster', volume: 1, status: 'lu', rating: 5 }), mk({ series: 'Monster', volume: 2 })];
+  const r = L.recommend({ books, catalog: CATALOG }, { after: done, ...opts });
+  assert.equal(r[0].item.series, 'Saga'); assert.equal(r[0].item.volume, 2); assert.equal(r.length, 3);
+});
+test('on ne propose ni tome sauté, ni série mal aimée, ni livre écarté', () => {
+  const books = [mk({ series: 'A', volume: 1 }), mk({ series: 'A', volume: 2 }), mk({ series: 'B', volume: 1, status: 'lu', rating: 1 }), mk({ series: 'B', volume: 2 }),
+    mk({ series: 'C', volume: 1, status: 'abandonne' }), mk({ series: 'C', volume: 2 })];
+  const got = L.recommend({ books }, opts).map((p) => `${p.item.series}${p.item.volume}`);
+  assert.deepEqual(got, ['A1']);
+  assert.deepEqual(L.recommend({ books, dismissed: { [L.bookKey(books[0])]: NOW + 1 } }, opts), []);
+});
+test('un genre abandonné recule, un livre déjà là n’est pas redécouvert', () => {
+  const books = [mk({ title: 'H', genres: ['Horreur'], status: 'abandonne' }), mk({ title: 'P', genres: ['Policier'], status: 'lu', rating: 5 }), mk({ title: 'Shining' })];
+  const r = L.recommend({ books, catalog: CATALOG }, { ...opts, count: 60 }).filter((p) => p.source === 'decouverte');
+  assert.ok(!r.some((p) => p.item.title === 'Shining'));
+  assert.ok(r[0].item.genres.includes('Policier'));
+});
+test('bibliothèque vide : trois découvertes', () => assert.equal(L.recommend({ books: [], catalog: CATALOG }, opts).length, 3));
+test('statuts et dates', () => {
+  const b = mk({ pages: 200 }); const c = L.withStatus(b, 'encours', NOW); const d = L.withStatus({ ...c, page: 50 }, 'lu', NOW + 5);
+  assert.equal(L.progress({ ...c, page: 50 }), 25); assert.equal(d.page, 200); assert.equal(d.finishedAt, NOW + 5); assert.equal(d.startedAt, NOW);
+  assert.equal(L.withStatus(d, 'encours', NOW + 9).page, 0);
+});
+test('statistiques et objectif', () => {
+  const s = L.stats([mk({ status: 'lu', finishedAt: NOW, pages: 100, rating: 4 }), mk({ status: 'lu', finishedAt: new Date(2025, 1, 1).getTime() }), mk({})], 2026);
+  assert.equal(s.count, 1); assert.equal(s.months[5], 1); assert.equal(s.pages, 100); assert.equal(s.average, 4);
+  assert.equal(L.goalPace(12, 0, new Date(2026, 6, 2)), -5); assert.equal(L.goalPace(12, 8, new Date(2026, 6, 2)), 2);
+});
+test('rappel : prochain jour choisi, récurrence', () => {
+  const r = L.reminder({ time: '21:30', days: [1, 3] }, new Date(2026, 11, 26, 18));
+  assert.match(r.ics, /DTSTART:20261228T213000\r\n/); assert.match(r.ics, /BYDAY=MO,WE/); assert.match(r.google, /recur=RRULE/);
+  assert.match(L.reminder({ time: '21:00', days: [6] }, new Date(2026, 11, 26, 22)).ics, /DTSTART:20270102T210000/);
+});
+test('sauvegarde : aller-retour, fichiers abîmés ou hostiles', () => {
+  const st = { ...L.emptyState(), books: [mk({ title: 'Été', rating: 5, review: 'Top', status: 'lu', finishedAt: NOW })], goals: { 2026: 20 } };
+  assert.deepEqual(L.readBackup(JSON.stringify(st)), st);
+  assert.throws(() => L.readBackup('oups')); assert.throws(() => L.readBackup('{"a":1}'));
+  const bad = L.readBackup('{"books":[null,{"title":5,"cover":"javascript:alert(1)","id":"\\"><img>","rating":99,"status":"zz","authors":[{}]}]}');
+  assert.equal(bad.books.length, 2); assert.equal(bad.books[1].cover, ''); assert.equal(bad.books[1].status, 'alire'); assert.doesNotMatch(bad.books[1].id, /[<>"]/);
+});
