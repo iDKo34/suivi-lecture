@@ -1,6 +1,7 @@
 package io.github.idko34.lecture;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -61,6 +62,7 @@ public class WidgetTest {
         until(a, "document.querySelector('h1').textContent === 'Réglages' && !!document.querySelector('[data-act=pin-widget]')");
         shot("1-reglages");
         assertEquals("Dune", Shelf.current(c).title);
+        assertNotEquals("la page publie la couleur du livre", c.getColor(R.color.card), Shelf.current(c).deep);
         js(a, "document.querySelector('[data-act=pin-widget]').click()");
         find(By.text(Pattern.compile("(?i)add( automatically| to home screen)?")), "ajout du widget").click();
         Thread.sleep(3000);

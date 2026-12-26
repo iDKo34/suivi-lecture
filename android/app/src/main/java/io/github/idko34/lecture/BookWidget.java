@@ -6,8 +6,10 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -29,7 +31,13 @@ public class BookWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.title, any ? b.title : c.getString(R.string.widget_empty));
         v.setTextViewText(R.id.detail, any ? b.detail() : c.getString(R.string.widget_empty_hint));
         v.setOnClickPendingIntent(R.id.open, open(c, any ? "livre/" + b.id : ""));
+        v.setInt(R.id.card, "setColorFilter", any ? b.deep : c.getColor(R.color.card));
         if (!any) return v;
+        if (Build.VERSION.SDK_INT >= 31) { // avant Android 12, la barre et « J'ai fini » gardent la couleur par défaut
+            v.setColorStateList(R.id.bar, "setProgressTintList", ColorStateList.valueOf(b.light));
+            v.setColorStateList(R.id.finish, "setBackgroundTintList", ColorStateList.valueOf(b.light));
+            v.setTextColor(R.id.finish, b.on);
+        }
 
         Bitmap cover = Covers.cached(c, b.cover);
         if (cover != null) v.setImageViewBitmap(R.id.cover, cover); else v.setImageViewResource(R.id.cover, R.drawable.cover_empty);
