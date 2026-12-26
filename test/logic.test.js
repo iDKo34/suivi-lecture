@@ -145,3 +145,21 @@ test('couvertures photographiées : dans la sauvegarde, et rien d’autre', () =
   assert.equal(st.photos, undefined); assert.deepEqual(L.backupPhotos(text, st.books), { 'photo:a-1': jpg });
   assert.deepEqual(L.backupPhotos('{"books":[]}', st.books), {});
 });
+test('papier et epub sur une même fiche', () => {
+  const both = mk({ copies: { papier: true, epub: false } });
+  assert.deepEqual([both.format, both.owned, L.copiesText(both)], ['papier', true, 'papier, epub à acheter']);
+  assert.equal(L.copiesText(mk({ copies: { papier: true, epub: true } })), 'papier et epub');
+  assert.equal(L.copiesText(mk({ copies: { papier: false, epub: false } })), 'papier et epub, à acheter');
+  assert.deepEqual(L.addCopies(both, { epub: true, papier: false }), { papier: true, epub: true }, 'un exemplaire possédé le reste');
+  assert.deepEqual(L.addCopies(mk({ format: 'epub' }), { papier: false }), { papier: false, epub: true });
+});
+test('les anciennes fiches et sauvegardes gardent leur format et leur possession', () => {
+  const old = (format, owned) => { const { copies, ...b } = mk({ title: 'Dune', format, owned }); return b; };
+  const books = [old('papier', true), old('papier', false), old('epub', true), old('epub', false)].map((b, i) => ({ ...b, id: `b${i}` }));
+  const next = L.readBackup(JSON.stringify({ version: 1, books })).books;
+  assert.deepEqual(next.map((b) => b.copies), [{ papier: true }, { papier: false }, { epub: true }, { epub: false }]);
+  assert.deepEqual(next.map(({ copies, ...b }) => b), books, 'rien d’autre ne change');
+  assert.deepEqual(L.readBackup(JSON.stringify({ books: next })).books, next, 'aller et retour');
+  assert.deepEqual(mk({ copies: { cd: true, epub: 'oui' }, format: 'epub' }).copies, { epub: true });
+  assert.deepEqual(mk({ isbn: '9782070612758', isbns: ['9782070612758', 'faux', '9782266320542'] }).isbns, ['9782266320542']);
+});

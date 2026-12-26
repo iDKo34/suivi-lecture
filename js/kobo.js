@@ -1,6 +1,6 @@
 // Reprise de la progression d'une liseuse Kobo : lecture de sa base, puis rapprochement avec les livres de l'appli.
 // Rien n'est jamais écrit sur la liseuse. Les règles sont testables avec `npm test`.
-import { norm, label, parseTitle, progress, withStatus, validIsbn, clamp } from './logic.js';
+import { norm, label, parseTitle, progress, withStatus, validIsbn, clamp, copiesOf, addCopies, withCopies, hasIsbn } from './logic.js';
 
 /** Colonnes utiles de la table `content` ; certaines manquent selon la version de la liseuse. */
 export const COLUMNS = ['ContentID', 'Title', 'Attribution', 'Series', 'SeriesNumber', 'ISBN', 'ReadStatus', '___PercentRead',
@@ -64,7 +64,7 @@ const within = (long, short) => short.length > 3 && ` ${long} `.includes(` ${sho
 /** 4 : déjà reliés ; 3 : même ISBN ; 2 : même tome ou même titre ; 1 : à confirmer ; 0 : autre livre. */
 export function likeness(k, b) {
   if (b.kobo) return b.kobo === k.id ? 4 : 0;
-  if (k.isbn && k.isbn === b.isbn) return 3;
+  if (hasIsbn(b, k.isbn)) return 3;
   const author = sameAuthor(k, b);
   if (author === false) return 0;
   if (k.volume != null && b.volume != null && k.volume !== b.volume) return 0;
@@ -76,8 +76,8 @@ export function likeness(k, b) {
   return author && (within(names[0], mine[0]) || within(mine[0], bare(k.title))) ? 1 : 0;
 }
 
-/** Ce que devient la fiche `b` avec la lecture `k`, ou `b` lui-même s'il n'y a rien à changer. */
-export function advance(b, k, now = Date.now()) {
+/** La fiche `b` avec la progression de `k`, ou `b` lui-même si elle ne bouge pas. */
+function reading(b, k, now = Date.now()) {
   const at = Math.min(now, k.readAt || now);
   if (k.status === 'lu') {
     if (b.status === 'lu') return b;
@@ -94,8 +94,16 @@ export function advance(b, k, now = Date.now()) {
     ...(open.unit === 'pages' && open.pages ? { page: Math.round((open.pages * k.pct) / 100) } : { unit: 'pct', pct: k.pct }),
   };
 }
+export const moves = (b, k) => reading(b, k) !== b;
+/** Un livre ouvert sur la Kobo est un epub que l'on a, même si la fiche ne connaît que le papier. */
+export const lacksEpub = (b) => copiesOf(b).epub !== true;
+/** Ce que devient la fiche `b` avec le livre `k` de la liseuse, ou `b` lui-même s'il n'y a rien à changer. */
+export function advance(b, k, now = Date.now()) {
+  const next = reading(b, k, now);
+  return lacksEpub(b) ? { ...next, ...withCopies(addCopies(b, { epub: true })), kobo: k.id } : next;
+}
 /** La Kobo ferait reculer la fiche : possible, mais jamais coché d'office. */
-export const goesBack = (b, k) => k.status !== 'lu' && (['lu', 'abandonne'].includes(b.status) || (b.status === 'encours' && k.pct < progress(b)));
+export const goesBack = (b, k) => moves(b, k) && k.status !== 'lu' && (['lu', 'abandonne'].includes(b.status) || (b.status === 'encours' && k.pct < progress(b)));
 
 /** Prépare une ligne : le livre visé (`target`, ou null pour un nouveau) et si elle est cochée. */
 export function aim(k, b, sure = true, now = Date.now()) {
