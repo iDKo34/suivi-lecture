@@ -34,13 +34,13 @@ async function makeReader() {
   };
 }
 
-/** Démarre la caméra ; `onIsbn` est appelé une seule fois. Renvoie la fonction d'arrêt. */
-export async function startScan(video, onIsbn) {
+/** Démarre la caméra ; `onIsbn` est appelé une seule fois, `onOther` si le code vu n'est pas celui d'un livre. Renvoie la fonction d'arrêt. */
+export async function startScan(video, onIsbn, onOther = () => {}) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('camera');
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
   });
-  let live = true; let timer;
+  let live = true; let timer; let seen = '';
   const stop = () => { live = false; clearTimeout(timer); stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; };
   try {
     video.srcObject = stream;
@@ -51,7 +51,10 @@ export async function startScan(video, onIsbn) {
       const codes = video.videoWidth ? await read(video).catch(() => []) : [];
       if (!live) return;
       const isbn = codes.map(validIsbn).find(Boolean);
-      if (isbn) { stop(); onIsbn(isbn); return; }
+      // Deux lectures identiques de suite : une image floue peut donner un autre code valide.
+      if (isbn && isbn === seen) { stop(); onIsbn(isbn); return; }
+      if (isbn || codes.length) seen = isbn || '';
+      if (!isbn && codes.length) onOther();
       timer = setTimeout(tick, 180);
     };
     tick();

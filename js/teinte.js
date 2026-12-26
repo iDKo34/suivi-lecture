@@ -66,8 +66,8 @@ const asked = new Set();
 const byName = (name) => { const [h, s] = HUES[[...name].reduce((t, c) => (t * 31 + c.charCodeAt(0)) % 9973, 7) % HUES.length]; return { h, s }; };
 export const tint = (url, name) => shades((url && known[url]) || byName(name));
 
-/** Google n'autorise pas la lecture de ses images : leur couleur se prend sur la même couverture ailleurs (`src`). */
-export const unreadable = (url) => /^https:\/\/books\.google\./.test(url);
+/** Google et la BnF n'autorisent pas la lecture de leurs images : leur couleur se prend sur la même couverture ailleurs (`src`). */
+export const unreadable = (url) => /^https:\/\/(?:books\.google|catalogue\.bnf)\./.test(url);
 export const learned = (url) => known[url]?.v === RULE;
 
 /** Lit la couleur d'une couverture une seule fois. Sans réseau ou sans permission du site, la couleur du nom reste. */

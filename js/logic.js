@@ -82,6 +82,9 @@ export function validIsbn(raw) {
 // ---------- Séries lues dans les titres ----------
 
 const FRANCHISE = /^(?:star wars|la guerre des [ée]toiles|star trek|marvel|dc comics|warhammer 40[ .]?000)\b[\s:,–—-]*(?=\S)/i;
+// Sans ponctuation, « Marvel Zombies » est un vrai nom : on n'enlève alors l'univers que si le reste est une série connue.
+export const UNIVERSE = /^(?:star wars|la guerre des [ée]toiles|star trek|marvel|dc comics|warhammer 40[ .]?000)\s*[:,–—-]\s*(?=\S)/i;
+export const UNIVERSE_WORD = FRANCHISE;
 /** « Star Wars - Thrawn : Alliances » → ['Thrawn', 'Alliances'] : l'univers n'est pas la série. */
 export function titleParts(raw) {
   const text = String(raw ?? '').replace(/\s*\([^)]*\)/g, '').trim().replace(FRANCHISE, '');
