@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lecture</string>
+    <string name="widget_name">Livre en cours</string>
+    <string name="widget_desc">Ta progression, avec des boutons pour avancer.</string>
+    <string name="widget_empty">Aucun livre en cours</string>
+    <string name="widget_empty_hint">Touche pour en commencer un.</string>
+    <string name="next_book">Livre suivant</string>
+    <string name="other_page">Page…</string>
+    <string name="other_pct">%…</string>
+    <string name="finish">J’ai fini</string>
+    <string name="save">Enregistrer</string>
+    <string name="cancel">Annuler</string>
+    <string name="offline_title">Pas de réseau</string>
+    <string name="offline_text">Le tout premier lancement a besoin d’internet. Ensuite, l’appli marche aussi hors ligne.</string>
+    <string name="retry">Réessayer</string>
+</resources>

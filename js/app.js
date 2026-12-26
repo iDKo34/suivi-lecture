@@ -1,11 +1,12 @@
 import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries,
-  recommend, discoveryQueries, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState,
+  recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState,
 } from './logic.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
 import { search, byIsbn, discover, details } from './api.js';
 import { startScan } from './scan.js';
+import * as native from './native.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view'); const sheet = $('#sheet'); const toastEl = $('#toast');
@@ -51,6 +52,15 @@ function toast(text, undo) {
 }
 function commit() {
   if (!save()) toast('Enregistrement impossible : le stockage du téléphone est plein.');
+  native.publish(widgetBooks(state.books));
+}
+/** Reprend ce qui a été fait depuis le widget, avant tout affichage. */
+function syncWidget() {
+  if (!native.isNative) return false;
+  const changed = applyWidget(state.books, native.takePending());
+  if (changed) save();
+  native.publish(widgetBooks(state.books));
+  return changed;
 }
 
 // ---------- Données ----------
@@ -340,6 +350,7 @@ function settings() {
       <div class="chips top">${WEEK.map(([d, t]) => chip('day', d, t, r.days.includes(d)))}</div>
       <label class="f top" style="width:140px">Heure<input type="time" id="time" value="${r.time}"></label>
       <div class="row top"><button class="btn" data-act="cal-google">Google Agenda</button><button class="btn" data-act="cal-ics">Autre agenda</button></div></section>
+    ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
     <section><h2>Sauvegarde</h2><p class="soft small">Tes livres sont seulement sur ce téléphone. ${state.lastExport ? `Dernière sauvegarde le ${fdate(state.lastExport)}.` : 'Aucune sauvegarde pour l’instant.'}</p>
       <div class="row top"><button class="btn main" data-act="export">Enregistrer une sauvegarde</button><button class="btn" data-act="import">Reprendre une sauvegarde</button></div></section>
     <section><h2>Recherche de livres</h2><p class="soft small">Open Library marche sans rien régler. Une clé Google Books, gratuite, complète les BD et mangas en français. Elle reste sur ce téléphone et n’est pas dans la sauvegarde.</p>
@@ -425,13 +436,14 @@ function seriesSheet(key) {
 
 // ---------- Fichiers ----------
 function download(name, text, type) {
+  if (native.isNative) { native.saveFile(name, text, type); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 function exportData() {
   state.lastExport = Date.now(); commit();
   download(`lecture-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify(state, null, 1), 'application/json');
-  render(); toast('Sauvegarde enregistrée dans tes téléchargements.');
+  render(); if (!native.isNative) toast('Sauvegarde enregistrée dans tes téléchargements.');
 }
 let incoming = null;
 function importData() {
@@ -447,9 +459,9 @@ function importData() {
   input.click();
 }
 function restore() {
-  const before = structuredClone(state); replaceState(incoming); incoming = null;
+  const before = structuredClone(state); replaceState(incoming); incoming = null; commit();
   if (sheet.open) closeSheet(); go('livres');
-  toast(`${n2(state.books.length, 'livre repris', 'livres repris')}.`, () => { replaceState(before); render(); });
+  toast(`${n2(state.books.length, 'livre repris', 'livres repris')}.`, () => { replaceState(before); commit(); render(); });
 }
 
 // ---------- Actions ----------
@@ -457,7 +469,7 @@ const press = (el) => { [...el.parentElement.children].forEach((c) => c.setAttri
 const paintStars = (el, n) => { const box = el.closest('.stars').parentElement; const old = el.closest('.stars'); old.outerHTML = starPicker(n); $(`[data-v="${n || 1}"]`, box.querySelector('.stars'))?.focus(); };
 
 const ACTIONS = {
-  close: closeSheet, scan: scanSheet, export: exportData, import: importData, restore,
+  close: closeSheet, 'pin-widget': () => native.pinWidget(), scan: scanSheet, export: exportData, import: importData, restore,
   back: () => { if (history.length > 1) history.back(); else go('livres'); },
   manual: () => openForm({ title: validIsbn(ui.searching) ? '' : ui.searching }),
   choose: (v) => openForm(ui.results[v]),
@@ -502,7 +514,7 @@ const ACTIONS = {
     toast(`${label(b)} est supprimé.`, () => { state.books.splice(i, 0, b); commit(); render(); });
   },
   day: (v) => { const d = Number(v); const r = state.reminder; r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d]; commit(); render(); },
-  'cal-google': () => { if (dayOk()) window.open(reminder(state.reminder).google, '_blank', 'noopener'); },
+  'cal-google': () => { if (dayOk()) native.openUrl(reminder(state.reminder).google); },
   'cal-ics': () => { if (dayOk()) download('rappel-lecture.ics', reminder(state.reminder).ics, 'text/calendar'); },
 };
 const dayOk = () => { if (state.reminder.days.length) return true; toast('Choisis au moins un jour.'); return false; };
@@ -539,6 +551,11 @@ document.addEventListener('input', (e) => {
 let last = null;
 function render() {
   const { name, id } = route();
+  if (name === 'fini') { // le widget envoie ici quand la dernière page est atteinte
+    history.replaceState(null, '', '#/');
+    if (get(id)?.status === 'encours') { render(); finish(id); return; }
+    render(); return;
+  }
   if (name === 'fiche' && !ui.draft) { if (id && get(id)) ui.draft = { ...get(id) }; else { location.replace('#/ajouter'); return; } }
   const pages = { '': home, livres: library, ajouter: add, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id) };
   view.innerHTML = (pages[name] || home)();
@@ -550,5 +567,9 @@ function render() {
 addEventListener('hashchange', () => { if (sheet.open) closeSheet(); if (route().name !== 'fiche') ui.draft = null; render(); });
 // Une autre fenêtre de l'appli a enregistré : on reprend sa version pour ne pas l'écraser.
 addEventListener('storage', (e) => { if (e.key === 'lecture:v1' && e.newValue) { try { Object.assign(state, emptyState(), readBackup(e.newValue)); render(); } catch { /* ignoré */ } } });
+// Appelées par l'appli Android : retour au premier plan, et bouton Retour.
+window.lectureResume = () => { if (syncWidget() && !sheet.open && route().name !== 'fiche') render(); };
+window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } return false; };
+syncWidget();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

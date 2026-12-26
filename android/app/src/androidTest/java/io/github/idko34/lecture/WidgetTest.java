@@ -1,0 +1,114 @@
+package io.github.idko34.lecture;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.BySelector;
+import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.UiObject2;
+import androidx.test.uiautomator.Until;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+/** Parcours complet : poser le widget, avancer depuis l'écran d'accueil, retrouver la page dans l'appli. */
+@RunWith(AndroidJUnit4.class)
+public class WidgetTest {
+    private final Instrumentation in = InstrumentationRegistry.getInstrumentation();
+    private final UiDevice d = UiDevice.getInstance(in);
+    private final Context c = in.getTargetContext();
+
+    private void shot(String n) { d.takeScreenshot(new File(c.getExternalFilesDir(null), n + ".png")); }
+    private UiObject2 find(BySelector s, String what) {
+        UiObject2 o = d.wait(Until.findObject(s), 20000);
+        if (o == null) shot("echec");
+        assertNotNull("Introuvable : " + what, o);
+        return o;
+    }
+    private String js(MainActivity a, String code) throws Exception {
+        String[] out = new String[1];
+        CountDownLatch l = new CountDownLatch(1);
+        in.runOnMainSync(() -> a.web.evaluateJavascript(code, r -> { out[0] = r; l.countDown(); }));
+        assertTrue("JavaScript sans réponse", l.await(20, TimeUnit.SECONDS));
+        return out[0];
+    }
+    private void until(MainActivity a, String code) throws Exception {
+        for (int i = 0; i < 60; i++) { if ("true".equals(js(a, code))) return; Thread.sleep(500); }
+        shot("echec");
+        throw new AssertionError("Jamais vrai : " + code);
+    }
+
+    @Test public void widgetEtAppliRestentAccordes() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");
+        js(a, "localStorage.setItem('lecture:v1', JSON.stringify({books:["
+                + "{id:'dune',title:'Dune',authors:['Frank Herbert'],status:'encours',pages:120,page:80,cover:'https://covers.openlibrary.org/b/id/2137711-M.jpg',updatedAt:Date.now()-9e6},"
+                + "{id:'saga',title:'Saga',series:'Saga',volume:2,status:'encours',unit:'pct',pct:40,kind:'comic',updatedAt:Date.now()-9e7}]})); location.hash='#/reglages'; location.reload()");
+        until(a, "document.querySelector('h1').textContent === 'Réglages' && !!document.querySelector('[data-act=pin-widget]')");
+        shot("1-reglages");
+        assertEquals("Dune", Shelf.current(c).title);
+        js(a, "document.querySelector('[data-act=pin-widget]').click()");
+        find(By.text(Pattern.compile("(?i)add( automatically| to home screen)?")), "ajout du widget").click();
+        Thread.sleep(3000);
+        d.pressHome();
+        find(By.text("Page 80 sur 120, 67\u00a0%"), "progression sur le widget");
+        Thread.sleep(3000);
+        shot("2-widget");
+        find(By.text("+10"), "+10").click();
+        find(By.text("Page 90 sur 120, 75\u00a0%"), "avancée de 10 pages");
+        find(By.text("Page…"), "Page…").click();
+        UiObject2 field = find(By.res(c.getPackageName(), "value"), "champ de page");
+        shot("3-page");
+        field.setText("101");
+        find(By.text("Enregistrer"), "Enregistrer").click();
+        find(By.text("Page 101 sur 120, 84\u00a0%"), "page entrée");
+
+        // La flèche passe au second livre, suivi en pourcentage.
+        find(By.desc("Livre suivant"), "flèche").click();
+        find(By.text("40\u00a0%"), "second livre");
+        find(By.text("+5\u00a0%"), "+5 %").click();
+        find(By.text("45\u00a0%"), "avancée de 5 %");
+        shot("4-second-livre");
+        find(By.desc("Livre suivant"), "flèche").click();
+        find(By.text("Page 101 sur 120, 84\u00a0%"), "retour au premier livre");
+
+        // Dernière page : le widget mène à la note.
+        find(By.text("+10"), "+10").click();
+        find(By.text("Page 111 sur 120, 93\u00a0%"), "111").getParent();
+        find(By.text("+10"), "+10").click();
+        find(By.text("J’ai fini"), "J’ai fini");
+        shot("5-fini");
+        find(By.text("J’ai fini"), "J’ai fini").click();
+        until(a, "!!document.querySelector('dialog[open] #fin-stars')");
+        Thread.sleep(1500);
+        shot("6-note");
+        assertEquals("\"lu\"", js(a, "JSON.parse(localStorage['lecture:v1']).books.find(b=>b.id==='dune').status"));
+        assertEquals("120", js(a, "JSON.parse(localStorage['lecture:v1']).books.find(b=>b.id==='dune').page"));
+        assertEquals("45", js(a, "JSON.parse(localStorage['lecture:v1']).books.find(b=>b.id==='saga').pct"));
+        assertEquals("Saga, tome 2", Shelf.current(c).title);
+        d.pressBack(); // ferme le panneau, pas l'appli
+        until(a, "!document.querySelector('dialog[open]')");
+        shot("7-accueil");
+
+        // Le pont n'est jamais offert à un autre site.
+        js(a, "location.href='https://example.com/'");
+        Thread.sleep(3000);
+        String[] url = new String[1];
+        in.runOnMainSync(() -> url[0] = a.web.getUrl());
+        assertEquals(MainActivity.HOME.getHost(), Uri.parse(url[0]).getHost());
+    }
+}

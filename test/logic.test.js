@@ -95,3 +95,11 @@ test('sauvegarde : aller-retour, fichiers abîmés ou hostiles', () => {
   const bad = L.readBackup('{"books":[null,{"title":5,"cover":"javascript:alert(1)","id":"\\"><img>","rating":99,"status":"zz","authors":[{}]}]}');
   assert.equal(bad.books.length, 2); assert.equal(bad.books[1].cover, ''); assert.equal(bad.books[1].status, 'alire'); assert.doesNotMatch(bad.books[1].id, /[<>"]/);
 });
+test('widget : livres publiés et avancées reprises', () => {
+  const books = [mk({ title: 'A', id: 'a', status: 'encours', pages: 100, page: 10 }), mk({ title: 'B', id: 'b' }), mk({ title: 'C', id: 'c', status: 'encours', unit: 'pct', pct: 5 })];
+  assert.deepEqual(L.widgetBooks(books).map((b) => b.id), ['a', 'c']);
+  const at = NOW + 1000;
+  assert.equal(L.applyWidget(books, [{ id: 'a', unit: 'pages', value: 20, at }, { id: 'a', unit: 'pages', value: 400, at: at + 1 }, { id: 'b', unit: 'pages', value: 3, at }, { id: 'c', unit: 'pct', value: 9, at }, null, { id: 'c', value: 'x', at }]), true);
+  assert.equal(books[0].page, 100); assert.equal(books[0].status, 'encours'); assert.equal(books[1].page, 0); assert.equal(books[2].pct, 9);
+  assert.equal(L.applyWidget(books, [{ id: 'a', unit: 'pages', value: 1, at: NOW }]), false, 'une avancée plus vieille que la fiche est ignorée');
+});

@@ -98,6 +98,28 @@ export function withStatus(b, status, now = Date.now()) {
   return next;
 }
 
+// ---------- Widget Android ----------
+
+/** Ce que le widget affiche : les livres en cours, le plus récent d'abord. */
+export const widgetBooks = (books) => books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt)
+  .map((b) => ({ id: b.id, title: label(b), unit: b.unit, page: b.page || 0, pages: b.pages || 0, pct: b.pct || 0, cover: b.cover }));
+
+/** Reporte les avancées faites depuis le widget ; ignore celles qui ne valent plus. */
+export function applyWidget(books, updates) {
+  let changed = false;
+  for (const u of Array.isArray(updates) ? updates : []) {
+    const i = books.findIndex((b) => b.id === u?.id && b.status === 'encours');
+    if (i < 0 || !Number.isInteger(u.value) || u.value < 0) continue;
+    // Une progression modifiée dans l'appli après l'appui garde le dernier mot.
+    if (!(u.at > books[i].updatedAt)) continue;
+    const b = books[i];
+    if (u.unit === 'pct') books[i] = { ...b, unit: 'pct', pct: Math.min(100, u.value), updatedAt: u.at };
+    else books[i] = { ...b, unit: 'pages', page: b.pages ? Math.min(b.pages, u.value) : u.value, updatedAt: u.at };
+    changed = true;
+  }
+  return changed;
+}
+
 // ---------- Goûts ----------
 
 function opinion(b) {

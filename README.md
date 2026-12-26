@@ -21,3 +21,9 @@ Aucune étape de construction.
 | `sw.js` | Fonctionnement hors ligne ; ajouter ici tout nouveau fichier |
 
 `vendor/zxing.min.js` : [ZXing](https://github.com/zxing-js/library) 0.21.3, licence jointe.
+
+## Appli Android
+
+`android/` contient une petite appli qui affiche la version en ligne et ajoute un widget « Livre en cours ». Une mise à jour du site suffit pour l'appli ; seul un changement dans `android/` demande un nouvel APK (augmenter `versionCode`).
+
+La page web reste la référence. À chaque enregistrement elle publie les livres en cours au widget (`js/native.js`), et reprend à l'ouverture les avancées faites depuis l'écran d'accueil. GitHub Actions fabrique l'APK non signé et teste le widget sur un téléphone simulé. La clé de signature n'est pas dans ce dépôt.

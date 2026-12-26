@@ -1,0 +1,201 @@
+package io.github.idko34.lecture;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+
+/** Affiche l'appli web en plein écran et lui donne accès au widget, aux fichiers et à la caméra. */
+public class MainActivity extends Activity {
+    static final Uri HOME = Uri.parse("https://idko34.github.io/suivi-lecture/");
+    private static final int FILE = 1, SAVE = 2, CAMERA = 3;
+
+    private FrameLayout root;
+    WebView web; // lu par le test
+    private View offline;
+    private boolean failed;
+    private ValueCallback<Uri[]> picking;
+    private PermissionRequest asking;
+    private String toSave;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(getColor(R.color.bg));
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.bg));
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        web.addJavascriptInterface(new Bridge(), "LectureNative");
+        web.setWebViewClient(new Client());
+        web.setWebChromeClient(new Chrome());
+        if (state == null || web.restoreState(state) == null) web.loadUrl(target(getIntent()));
+    }
+
+    private static boolean ours(Uri u) {
+        return "https".equals(u.getScheme()) && HOME.getHost().equals(u.getHost()) && u.getPath() != null && u.getPath().startsWith(HOME.getPath());
+    }
+    private static String target(Intent i) {
+        Uri d = i == null ? null : i.getData();
+        return HOME + "#/" + (d == null || !"lecture".equals(d.getScheme()) ? "" : Uri.encode(d.getSchemeSpecificPart(), "/"));
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.getData() != null) web.loadUrl(target(i)); // même page : seule la partie après # change
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        web.evaluateJavascript("window.lectureResume && lectureResume()", null);
+    }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+    @Override protected void onDestroy() { root.removeAllViews(); web.destroy(); super.onDestroy(); }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("!!(window.lectureBack && lectureBack())", r -> {
+            if ("true".equals(r)) return;
+            if (web.canGoBack()) web.goBack(); else finish();
+        });
+    }
+
+    private void browse(Uri u) {
+        if (!"https".equals(u.getScheme())) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { say("Aucune appli ne peut ouvrir ce lien."); }
+    }
+    private void say(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+
+    private final class Client extends WebViewClient {
+        @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            // Rien d'autre que l'appli ne s'affiche ici : le pont ne doit pas être offert à un autre site.
+            if (ours(r.getUrl())) return false;
+            if (r.isForMainFrame()) browse(r.getUrl());
+            return true;
+        }
+        @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+            if (!r.isForMainFrame()) return;
+            failed = true;
+            web.setVisibility(View.GONE);
+            if (offline == null) {
+                offline = getLayoutInflater().inflate(R.layout.offline, root, false);
+                offline.findViewById(R.id.retry).setOnClickListener(b -> { failed = false; web.loadUrl(target(getIntent())); });
+                root.addView(offline);
+            }
+        }
+        @Override public void onPageFinished(WebView v, String url) {
+            if (failed) return;
+            web.setVisibility(View.VISIBLE);
+            if (offline != null) { root.removeView(offline); offline = null; }
+        }
+    }
+
+    private final class Chrome extends WebChromeClient {
+        @Override public void onPermissionRequest(PermissionRequest r) {
+            boolean camera = false;
+            for (String x : r.getResources()) camera |= PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(x);
+            if (!camera || !HOME.getHost().equals(r.getOrigin().getHost())) { r.deny(); return; }
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { grant(r); return; }
+            asking = r;
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+        }
+        @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+            if (picking != null) picking.onReceiveValue(null);
+            picking = cb;
+            // Tous les fichiers : beaucoup de téléphones ne reconnaissent pas le type des .json.
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), FILE);
+            return true;
+        }
+    }
+    private static void grant(PermissionRequest r) { r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code != CAMERA || asking == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) grant(asking); else asking.deny();
+        asking = null;
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        Uri u = result == RESULT_OK && data != null ? data.getData() : null;
+        if (code == FILE && picking != null) {
+            picking.onReceiveValue(u == null ? null : new Uri[]{u});
+            picking = null;
+        }
+        if (code == SAVE && toSave != null) {
+            if (u != null) try (OutputStream out = getContentResolver().openOutputStream(u, "wt")) {
+                out.write(toSave.getBytes(StandardCharsets.UTF_8));
+                say("Fichier enregistré.");
+            } catch (IOException e) { say("Le fichier n’a pas pu être enregistré."); }
+            toSave = null;
+        }
+    }
+
+    /** Appelé depuis la page, hors du fil d'affichage. */
+    private final class Bridge {
+        @JavascriptInterface public void publish(String books) {
+            Shelf.publish(MainActivity.this, books);
+            BookWidget.refresh(MainActivity.this);
+            try {
+                JSONArray a = new JSONArray(books);
+                for (int i = 0; i < a.length(); i++) Covers.fetch(MainActivity.this, a.getJSONObject(i).optString("cover"));
+            } catch (JSONException ignored) { }
+        }
+        @JavascriptInterface public String takePending() { return Shelf.takePending(MainActivity.this); }
+        @JavascriptInterface public void openUrl(String url) { runOnUiThread(() -> browse(Uri.parse(url))); }
+        @JavascriptInterface public void saveFile(String name, String text, String type) {
+            runOnUiThread(() -> {
+                toSave = text;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name), SAVE);
+                } catch (ActivityNotFoundException e) { toSave = null; say("Ce téléphone ne propose pas d’enregistrer un fichier."); }
+            });
+        }
+        @JavascriptInterface public void pinWidget() {
+            runOnUiThread(() -> {
+                AppWidgetManager m = AppWidgetManager.getInstance(MainActivity.this);
+                if (!m.isRequestPinAppWidgetSupported() || !m.requestPinAppWidget(new ComponentName(MainActivity.this, BookWidget.class), null, null))
+                    say("Appuie longtemps sur l’écran d’accueil, puis choisis Widgets et Lecture.");
+            });
+        }
+    }
+}
