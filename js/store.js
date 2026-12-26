@@ -8,7 +8,7 @@ const FOUND = 'lecture:decouvertes';
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 
 export const state = Object.assign(emptyState(), cleanState(read(KEY)));
-export const prefs = { gbKey: '', ...read(PREFS) }; // hors sauvegarde : la clé reste sur le téléphone
+export const prefs = { ...read(PREFS) };
 export const found = { at: 0, sig: '', items: [], details: {}, ...read(FOUND) };
 
 export function save() {
