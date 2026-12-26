@@ -10,4 +10,8 @@ export function takePending() {
 }
 export const saveFile = (name, text, type) => bridge.saveFile(name, text, type);
 export const openUrl = (url) => (bridge ? bridge.openUrl(url) : window.open(url, '_blank', 'noopener'));
+/** L'appli Android lit elle-même la Kobo branchée, à partir de la version 1.4 ; sa réponse arrive dans `window.lectureKobo`. */
+export const readsKobo = !!bridge?.openKobo;
+export const koboKnown = () => bridge.koboKnown();
+export const openKobo = (columns, where, choose) => bridge.openKobo(JSON.stringify(columns), where, choose);
 export const pinWidget = () => bridge.pinWidget();

@@ -1,4 +1,5 @@
 node_modules/
+*.sqlite
 .DS_Store
 android/captures/
 android/resultat.txt

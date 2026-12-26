@@ -32,11 +32,12 @@ import java.nio.charset.StandardCharsets;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Affiche l'appli web en plein écran et lui donne accès au widget, aux fichiers et à la caméra. */
 public class MainActivity extends Activity {
     static final Uri HOME = Uri.parse("https://idko34.github.io/suivi-lecture/");
-    private static final int FILE = 1, SAVE = 2, CAMERA = 3;
+    private static final int FILE = 1, SAVE = 2, CAMERA = 3, KOBO = 4;
 
     private FrameLayout root;
     WebView web; // lu par le test
@@ -44,7 +45,7 @@ public class MainActivity extends Activity {
     private boolean failed;
     private ValueCallback<Uri[]> picking;
     private PermissionRequest asking;
-    private String toSave;
+    private String toSave, koboColumns, koboWhere;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle state) {
@@ -157,8 +158,26 @@ public class MainActivity extends Activity {
         asking = null;
     }
 
+    private void readKobo(Uri tree) {
+        String columns = koboColumns, where = koboWhere;
+        new Thread(() -> {
+            JSONObject r = Kobo.read(this, tree, columns, where);
+            // Un mauvais dossier n'est pas gardé : l'appui suivant redemandera la Kobo.
+            if ("absent".equals(r.optString("error"))) Kobo.forget(this, tree);
+            runOnUiThread(() -> answerKobo(r));
+        }).start();
+    }
+    private void answerKobo(JSONObject r) {
+        if (!isDestroyed()) web.evaluateJavascript("window.lectureKobo && lectureKobo(" + r + ")", null);
+    }
+
     @Override protected void onActivityResult(int code, int result, Intent data) {
         Uri u = result == RESULT_OK && data != null ? data.getData() : null;
+        if (code == KOBO) {
+            if (u == null || koboColumns == null) { answerKobo(new JSONObject()); return; } // choix annulé
+            Kobo.remember(this, u);
+            readKobo(u);
+        }
         if (code == FILE && picking != null) {
             picking.onReceiveValue(u == null ? null : new Uri[]{u});
             picking = null;
@@ -185,6 +204,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean hasPhoto(String key) { return Covers.has(MainActivity.this, key); }
         @JavascriptInterface public void keepPhoto(String key, String data) { Covers.keep(MainActivity.this, key, data); }
         @JavascriptInterface public String takePending() { return Shelf.takePending(MainActivity.this); }
+        @JavascriptInterface public boolean koboKnown() { return Kobo.known(MainActivity.this) != null; }
+        /** Lit la Kobo branchée ; la première fois, ou si `choose`, demande d'abord où elle est. Réponse dans lectureKobo(). */
+        @JavascriptInterface public void openKobo(String columns, String where, boolean choose) {
+            runOnUiThread(() -> {
+                koboColumns = columns;
+                koboWhere = where;
+                Uri tree = choose ? null : Kobo.known(MainActivity.this);
+                if (tree != null) { readKobo(tree); return; }
+                try { startActivityForResult(Kobo.chooser(MainActivity.this), KOBO); }
+                catch (ActivityNotFoundException e) { say("Ce téléphone ne permet pas de choisir un dossier."); answerKobo(new JSONObject()); }
+            });
+        }
         @JavascriptInterface public void openUrl(String url) { runOnUiThread(() -> browse(Uri.parse(url))); }
         @JavascriptInterface public void saveFile(String name, String text, String type) {
             runOnUiThread(() -> {
