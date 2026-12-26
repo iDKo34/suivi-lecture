@@ -72,6 +72,12 @@ const ROWS = [
   ['V pour Vendetta', 'Alan Moore,David Lloyd', 'comic', 'Science-fiction', '', 'Un homme masqué contre une Angleterre fasciste.'],
 ];
 
+// Séries que les catalogues ne relient pas, avec leurs titres français dans l'ordre : [nom, auteur, titres].
+export const SERIES = [
+  ['Thrawn', 'Timothy Zahn', ['Thrawn', 'Alliances', 'Trahison']],
+  ['La Croisade noire du Jedi fou', 'Timothy Zahn', ['L’Héritier de l’Empire', 'La Bataille des Jedi', 'L’Ultime Commandement']],
+];
+
 export const CATALOG = ROWS.map(([title, authors, kind, genres, series, pitch]) => ({
   title, authors: authors.split(','), kind, genres: genres.split(','), series, volume: series ? 1 : null, pitch, cover: '',
 }));

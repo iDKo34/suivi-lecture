@@ -51,6 +51,33 @@ export function validIsbn(raw) {
   return null;
 }
 
+// ---------- Séries lues dans les titres ----------
+
+const FRANCHISE = /^(?:star wars|la guerre des [ée]toiles|star trek|marvel|dc comics|warhammer 40[ .]?000)\b[\s:,–—-]*(?=\S)/i;
+/** « Star Wars - Thrawn : Alliances » → ['Thrawn', 'Alliances'] : l'univers n'est pas la série. */
+export function titleParts(raw) {
+  const text = String(raw ?? '').replace(/\s*\([^)]*\)/g, '').trim().replace(FRANCHISE, '');
+  return text.split(/\s*:\s*|\s+[-–—]\s+/).map((s) => s.trim()).filter(Boolean);
+}
+/**
+ * Reconnaît une série sans numéros : « Thrawn », puis « Thrawn : Alliances », « Thrawn : Trahison », du même auteur.
+ * `works` : [{ title, year, editions }]. Renvoie les tomes dans l'ordre de parution, ou [] au moindre doute.
+ */
+export function tomesFromTitles(name, works) {
+  const key = norm(name); const byName = new Map();
+  for (const w of works) {
+    const [head, sub = '', ...rest] = titleParts(w.title);
+    if (norm(head) !== key || rest.length || !w.year || w.editions < 3) continue; // trop peu d'éditions : souvent un produit dérivé
+    if (/omnibus|coffret|box|graphic novel|roman graphique|int[ée]grale|collection|guide|companion/i.test(w.title)) continue;
+    const old = byName.get(norm(sub));
+    if (!old || w.year < old.year) byName.set(norm(sub), { ...w, sub });
+  }
+  const list = [...byName.values()].sort((a, b) => a.year - b.year);
+  if (list.length < 2 || new Set(list.map((w) => w.year)).size < list.length) return [];
+  if (byName.has('') && list[0].sub) return []; // le titre nu doit ouvrir la série
+  return list.map((w, i) => ({ ...w, volume: i + 1, title: w.sub || name }));
+}
+
 const GENRE_RULES = [
   ['Super-héros', /super.?h[eé]ro|marvel|dc comics|batman|spider.?man/i],
   ['Science-fiction', /science.?fiction|dystop|cyberpunk|space opera/i],
