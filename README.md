@@ -14,6 +14,7 @@ Aucune étape de construction.
 | Fichier | Rôle |
 | --- | --- |
 | `js/logic.js` | Règles et recommandations, sans affichage ni réseau |
+| `js/bilan.js` | Profil lecteur, goûts, rythme et pile de l'onglet Stats |
 | `js/catalog.js` | Sélection intégrée pour les découvertes |
 | `js/api.js` | Recherche Open Library et Google Books |
 | `js/scan.js` | Lecture du code-barres |

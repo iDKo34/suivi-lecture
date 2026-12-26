@@ -125,14 +125,21 @@ export function withStatus(b, status, now = Date.now()) {
   return next;
 }
 
+// ---------- Jours de lecture ----------
+
+/** Le jour local d'une date, « 2026-12-26 ». */
+export const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+/** Note un jour de lecture dans la liste, une seule fois. */
+export function markDay(days, at = Date.now()) { const k = dayKey(at); if (!days.includes(k)) days.push(k); }
+
 // ---------- Widget Android ----------
 
 /** Ce que le widget affiche : les livres en cours, le plus récent d'abord. */
 export const widgetBooks = (books) => books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt)
   .map((b) => ({ id: b.id, title: label(b), unit: b.unit, page: b.page || 0, pages: b.pages || 0, pct: b.pct || 0, cover: b.cover }));
 
-/** Reporte les avancées faites depuis le widget ; ignore celles qui ne valent plus. */
-export function applyWidget(books, updates) {
+/** Reporte les avancées faites depuis le widget ; ignore celles qui ne valent plus. `days` reçoit les jours de lecture. */
+export function applyWidget(books, updates, days = []) {
   let changed = false;
   for (const u of Array.isArray(updates) ? updates : []) {
     const i = books.findIndex((b) => b.id === u?.id && b.status === 'encours');
@@ -140,6 +147,7 @@ export function applyWidget(books, updates) {
     // Une progression modifiée dans l'appli après l'appui garde le dernier mot.
     if (!(u.at > books[i].updatedAt)) continue;
     const b = books[i];
+    if (u.value > (u.unit === 'pct' ? b.pct : b.page)) markDay(days, u.at);
     if (u.unit === 'pct') books[i] = { ...b, unit: 'pct', pct: Math.min(100, u.value), updatedAt: u.at };
     else books[i] = { ...b, unit: 'pages', page: b.pages ? Math.min(b.pages, u.value) : u.value, updatedAt: u.at };
     changed = true;
@@ -441,7 +449,7 @@ export function cleanBook(raw, now = Date.now()) {
 export const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function emptyState() {
-  return { version: 1, books: [], totals: {}, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
+  return { version: 1, books: [], days: [], totals: {}, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
 }
 export function cleanState(raw) {
   const base = emptyState();
@@ -452,6 +460,7 @@ export function cleanState(raw) {
   return {
     ...base,
     books: (Array.isArray(r.books) ? r.books : []).map((b) => cleanBook(b)).filter((b) => !seen.has(b.id) && seen.add(b.id)),
+    days: [...new Set((Array.isArray(r.days) ? r.days : []).filter((d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d)))],
     totals: numbers(r.totals, 9999), dismissed: numbers(r.dismissed, 1e14), goals: numbers(r.goals, 5000),
     reminder: { time: /^([01]\d|2[0-3]):[0-5]\d$/.test(r.reminder?.time) ? r.reminder.time : base.reminder.time, days },
     lastExport: date(r.lastExport), createdAt: date(r.createdAt) || base.createdAt,
