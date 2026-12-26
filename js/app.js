@@ -772,11 +772,12 @@ function koboApply() {
     if (state.books[i].status === 'lu' && old.status !== 'lu') done.push(state.books[i]);
   }
   const n = fromKobo.rows.filter((r) => r.on).length; fromKobo = null;
-  commit(); closeSheet(); dressAdded(added);
-  toast(`${n2(n, 'livre repris', 'livres repris')} de la Kobo.`, () => { replaceState(before); commit(); if (sheet.open) closeSheet(); else render(); });
-  // Un livre fini sur la liseuse appelle sa note, comme dans l'appli.
-  const last = done.filter((b) => !b.rating).sort((a, b) => b.finishedAt - a.finishedAt)[0];
-  if (last) finish(last.id);
+  commit(); dressAdded(added);
+  // Un livre fini sur la liseuse appelle sa note, comme dans l'appli. Le panneau reste ouvert : sa fermeture viderait la suite.
+  const last = done.filter((b) => !b.rating).sort((x, y) => y.finishedAt - x.finishedAt)[0];
+  if (last) { finish(last.id); return; }
+  closeSheet();
+  toast(`${n2(n, 'livre repris', 'livres repris')} de la Kobo.`, () => { replaceState(before); commit(); render(); });
 }
 /** Cherche la couverture des livres venus de la Kobo, qui ne donne que titre et auteur. */
 async function dressAdded(books) {
