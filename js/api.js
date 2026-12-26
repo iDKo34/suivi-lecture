@@ -1,5 +1,6 @@
-import { ROMAN, cleanBook, guessGenres, guessKind, label, norm, parseTitle, titleParts, tomesFromTitles, validIsbn } from './logic.js';
+import { ROMAN, UNIVERSE, UNIVERSE_WORD, cleanBook, guessGenres, guessKind, label, norm, parseTitle, titleParts, tomesFromTitles, validIsbn } from './logic.js';
 import { SERIES } from './series.js';
+import { isbn10, isbn13, pickBnf, pickTome } from './bnf.js';
 
 const FIELDS = 'key,title,author_name,author_alternative_name,cover_i,subject,publisher,first_publish_year,edition_count,number_of_pages_median,series_key,series_name,series_position,editions,editions.title,editions.cover_i,editions.isbn,editions.language,editions.publisher';
 const SUBJECTS = {
@@ -38,7 +39,8 @@ export function listed(b, title = b.title) {
     if (b.authors?.length ? !sameAuthor({ author_name: entry.authors }, b.authors) : !names.some((n) => n.length > 7 && head.startsWith(n))) continue;
     const i = entry.titles.findIndex((ts) => ts.some((t) => norm(t) === end));
     if (parts.length === 1 && names.includes(head)) {
-      if (!entry.whole) return { series, volume: 1, entry };
+      // « Naruto » tout court : le tome 1 par défaut, mais un catalogue peut nommer ainsi n'importe quel tome.
+      if (!entry.whole) return { series, volume: 1, entry, bare: true, sure: !!entry.titles[0]?.some((t) => names.includes(norm(t))) };
       continue;
     }
     if (i >= 0 && (parts.length === 1 || names.includes(head))) return { series, volume: i + 1, entry };
@@ -119,10 +121,10 @@ function fromGoogle({ volumeInfo: v = {} }) {
   });
 }
 
-async function olDocs(q, extra = {}) {
+async function olDocs(q, extra = {}, wait = 20000) {
   const params = new URLSearchParams({ q, fields: FIELDS, lang: 'fr', limit: '20', ...extra });
   const url = `https://openlibrary.org/search.json?${params}`;
-  const data = await getJson(url, {}, 20000).catch(() => getJson(url, {}, 20000)); // le service a des ratés passagers
+  const data = await getJson(url, {}, wait).catch(() => getJson(url, {}, wait)); // le service a des ratés passagers
   const docs = (data.docs || []).filter((d) => d.title);
   docs.forEach(authorNames); // premier passage : choisit une transcription commune
   return docs;
@@ -158,11 +160,138 @@ const plain = (q) => q.replace(/[":()[\]{}^~*?\\/+!&|-]/g, ' ').replace(/\s+/g, 
 
 export const search = (q) => both(google(plain(q), { langRestrict: 'fr' }), openLibrary(plain(q)));
 
-export async function byIsbn(raw) {
-  const isbn = validIsbn(raw);
-  if (!isbn) return null;
-  const found = await both(google(`isbn:${isbn}`), openLibrary(`isbn:${isbn}`, { limit: '1' }));
-  return found[0] ? { ...found[0], isbn } : null;
+// ---------- Livre scanné ----------
+
+const NOBODY = /^(?:anonimo|anonyme|anonymous|collectif|unknown|inconnu|divers)$/i;
+const people = (names = []) => names.filter((n) => !NOBODY.test(n) && !/[;()]/.test(n));
+/** Le nom d'usage d'une série : « Star Wars Republic Commando » et « Le cycle de Dune » → « Republic Commando », « Dune ». */
+export function seriesName(raw, authors = []) {
+  const name = String(raw ?? '').trim(); const bare = name.replace(UNIVERSE, '');
+  const known = [name, bare, name.replace(UNIVERSE_WORD, '')].map((series) => series && entryOf({ series, authors })).find(Boolean);
+  return known ? known.series : bare;
+}
+
+/**
+ * Le livre d'un ISBN d'après les trois catalogues, ou null. Chacun ne sait qu'une partie : Google nomme souvent tous
+ * les tomes comme la série, Open Library mélange les éditions, la BnF ignore les livres tout récents.
+ * `google` et `ol` : [{ title, subtitle, authors, pages, kind, genres, cover, exact }] ; `exact` : la notice porte bien cet ISBN.
+ * `check` signale ce que l'utilisateur doit vérifier : 'tome' ou 'livre'.
+ */
+export function mergeIsbn(isbn, { bnf = null, google: g = [], ol = [] }) {
+  const sure = [...g, ...ol].filter((o) => o.exact);
+  const others = sure.length || bnf ? sure : [...g, ...ol].slice(0, 1);
+  if (!bnf && !others.length) return null;
+  const goog = others.filter((o) => g.includes(o)); const open = others.filter((o) => ol.includes(o));
+  const authors = [goog.map((o) => people(o.authors)), [people(bnf?.authors)], open.map((o) => people(o.authors))].flat().find((l) => l.length) || [];
+
+  // Tous les titres connus, du plus sûr au moins sûr : le tome peut n'être écrit que dans un seul.
+  const titles = [bnf?.extra && `${bnf.whole} : ${bnf.extra}`, bnf?.title, bnf?.whole,
+    ...others.flatMap((o) => [o.subtitle && `${o.title} : ${o.subtitle}`, o.title, o.subtitle])].filter(Boolean).map((t) => t.replace(/^\[(.+)\]$/, '$1'));
+  const parsed = titles.map(parseTitle);
+  const hits = [...titles, ...parsed.filter((p) => p.volume != null).map((p) => p.title)].map((t) => listed({ authors }, t)).filter(Boolean);
+  const precise = hits.find((x) => !x.bare); const bare = hits.find((x) => x.bare);
+  const named = parsed.find((p) => p.volume != null);
+  const ref = open.map((o) => o.ref).find(Boolean);
+
+  let series = ''; let volume = null;
+  const set = (s, v) => { series = seriesName(s, authors); volume = v; };
+  if (bnf?.series && bnf.volume != null) set(bnf.series, bnf.volume);
+  else if (precise) set(precise.series, precise.volume);
+  else if (named) set(named.series, named.volume);
+  else if (bnf?.series) set(bnf.series, null);
+  else if (bare) set(bare.series, bare.sure ? bare.volume : null);
+  else if (ref) set(ref.series, ref.volume);
+
+  // Le titre propre au tome : ni le nom de la série, ni un texte qui la contient (« Avec le jeu de tarot Berserk exclusif »).
+  const key = norm(series);
+  const official = [precise, bare?.sure && bare].filter((x) => x && x.volume === volume && norm(x.series) === key).map((x) => x.entry.titles[volume - 1]?.[0]).find(Boolean);
+  const own = (t) => t && (!key || (norm(t) !== key && !` ${norm(t)} `.includes(` ${key} `)));
+  const clean = (t) => t.replace(/^\[(.+)\]$/, '$1');
+  const title = official || (bnf?.title && (own(bnf.title) || !key) ? bnf.title : '')
+    || [...parsed.filter((p) => p.volume != null && p.title !== label(p)).map((p) => p.title), ...others.flatMap((o) => (series ? [o.title, o.subtitle] : [o.title]))].filter(Boolean).map(clean).find(own)
+    || (series && volume != null ? label({ series, volume }) : series || bnf?.whole || clean(others[0].title));
+
+  const first = (f, list = [...goog, ...open]) => list.map((o) => o[f]).find((v) => (Array.isArray(v) ? v.length : v));
+  const kinds = [bnf?.kind, ...others.map((o) => o.kind)].filter(Boolean);
+  const book = cleanBook({
+    title, series, volume, authors, isbn, genres: first('genres') || [],
+    kind: bnf?.kind || kinds.find((k) => k !== 'roman') || 'roman',
+    pages: bnf?.pages || first('pages'), cover: first('cover', open) || first('cover', goog),
+  });
+  // Open Library compte le traducteur parmi les auteurs : une série connue dit qui a écrit le roman.
+  const writers = book.kind === 'roman' && series ? entryOf(book)?.authors : null;
+  const mine = writers ? book.authors.filter((a) => sameAuthor({ author_name: writers }, [a])) : [];
+  if (mine.length) book.authors = mine;
+  const { id, ...rest } = book;
+  const check = !bnf && !sure.length ? 'livre' : series && volume == null ? 'tome' : '';
+  // La couverture de la BnF doit d'abord être essayée : elle n'existe pas pour tous ses livres.
+  return { ...rest, ...(check ? { check } : {}), ...(bnf?.cover && !first('cover', open) ? { tryCover: bnf.cover } : {}) };
+}
+
+/**
+ * La BnF est un service public sans clé : une demande à la fois, espacées, chaque réponse gardée le temps de la visite.
+ * Après deux échecs de suite, elle est laissée tranquille cinq minutes et les autres catalogues répondent seuls.
+ */
+const bnf = { last: Promise.resolve(), fails: 0, until: 0, seen: new Map() };
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+function bnfXml(query, max, wait) {
+  if (bnf.seen.has(query)) return Promise.resolve(bnf.seen.get(query));
+  const run = bnf.last.then(async () => {
+    if (Date.now() < bnf.until) throw new Error('BnF en pause');
+    const params = new URLSearchParams({ version: '1.2', operation: 'searchRetrieve', maximumRecords: String(max), query });
+    try {
+      const res = await fetch(`https://catalogue.bnf.fr/api/SRU?${params}`, { signal: AbortSignal.timeout(wait) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xml = await res.text(); bnf.fails = 0; bnf.seen.set(query, xml); return xml;
+    } catch (e) {
+      bnf.fails += 1; if (bnf.fails >= 2) { bnf.fails = 0; bnf.until = Date.now() + 300000; }
+      throw e;
+    }
+  });
+  bnf.last = run.catch(() => {}).then(() => pause(600));
+  return run;
+}
+async function googleIsbn(isbn, codes) {
+  const params = new URLSearchParams({ q: `isbn:${isbn}`, country: 'FR', key: GOOGLE_KEY });
+  const data = await getJson(`https://www.googleapis.com/books/v1/volumes?${params}`, { referrerPolicy: 'no-referrer-when-downgrade' });
+  return (data.items || []).map((it) => {
+    const v = it.volumeInfo || {};
+    return { ...fromGoogle(it), title: v.title || '', subtitle: v.subtitle || '', exact: (v.industryIdentifiers || []).some((x) => codes.includes(x.identifier)) };
+  }).filter((o) => o.title);
+}
+async function olIsbn(isbn, codes) {
+  return (await olDocs(`isbn:${isbn}`, { limit: '1' }, 9000)).map((doc) => {
+    const ed = doc.editions?.docs?.[0] || {};
+    return { ...fromOpenLibrary(doc), title: ed.title || doc.title, subtitle: '', ref: refOf(doc), exact: (ed.isbn || []).some((i) => codes.includes(i)),
+      cover: ed.cover_i > 0 ? `https://covers.openlibrary.org/b/id/${ed.cover_i}-M.jpg` : '' };
+  });
+}
+/** Vrai si une image existe à cette adresse. */
+const shows = (url) => new Promise((ok) => {
+  const img = new Image(); const end = (v) => { clearTimeout(timer); ok(v); }; const timer = setTimeout(() => end(false), 10000);
+  img.onload = () => end(img.naturalWidth > 10); img.onerror = () => end(false); img.src = url;
+});
+async function withCover({ tryCover, ...b }) {
+  return tryCover && await shows(tryCover) ? { ...b, cover: tryCover } : b;
+}
+
+/** Le livre qui porte cet ISBN, ou null. `patient` attend plus longtemps la BnF, `complete` dit si elle a répondu. */
+export async function byIsbn(raw, { patient = false } = {}) {
+  const valid = validIsbn(raw); if (!valid) return null;
+  const isbn = isbn13(valid); const codes = [isbn, isbn10(isbn)].filter(Boolean);
+  const ask = () => bnfXml(`bib.isbn any "${codes.join(' ')}"`, 5, patient ? 25000 : 12000);
+  const [b, g, o] = await Promise.allSettled([ask(), googleIsbn(isbn, codes), olIsbn(isbn, codes)]);
+  if ([b, g, o].every((r) => r.status === 'rejected')) throw new Error('catalogues');
+  const book = mergeIsbn(isbn, { bnf: b.value ? pickBnf(b.value, isbn) : null, google: g.value, ol: o.value });
+  return book && { ...await withCover(book), complete: b.status === 'fulfilled' };
+}
+/** Un tome sans ISBN, retrouvé par sa série et son auteur : { authors, kind, pages, cover }, ou null. */
+export async function byTome({ series, volume, authors }) {
+  if (!series || volume == null || !authors?.length) return null;
+  const xml = await bnfXml(`bib.title all "${plain(series)}" and bib.author all "${plain(authors[0])}"`, 60, 30000);
+  const b = pickTome(xml, series, volume);
+  // Une autre édition peut avoir un autre nombre de pages.
+  return b && withCover({ title: '', series, volume, authors, kind: b.kind, pages: null, cover: '', tryCover: b.cover, isbn: '' });
 }
 
 /** Couverture, pages et ISBN d'un livre précis, ou null s'il n'est pas au catalogue. */

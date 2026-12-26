@@ -7,6 +7,8 @@ Hunger Games|The Hunger Games|Suzanne Collins|Hunger Games;L’Embrasement;La R�
 Harry Potter||J. K. Rowling|Harry Potter à l’école des sorciers;Harry Potter et la Chambre des secrets;Harry Potter et le Prisonnier d’Azkaban;Harry Potter et la Coupe de feu;Harry Potter et l’Ordre du Phénix;Harry Potter et le Prince de sang-mêlé;Harry Potter et les Reliques de la Mort
 Thrawn||Timothy Zahn|Thrawn;Alliances;Trahison
 La Croisade noire du Jedi fou||Timothy Zahn|L’Héritier de l’Empire;La Bataille des Jedi;L’Ultime Commandement
+Republic Commando||Karen Traviss|Contact zéro;Triple zéro;True Colors;Ordre 66
+La Haute République||Charles Soule,Claudia Gray,Cavan Scott,Justina Ireland,Daniel José Older|La Lumière des Jedi;En pleines ténèbres;L’orage gronde;Hors de l’ombre;La Chute de l’étoile;Horizon funèbre
 Divergente|Divergent|Veronica Roth|Divergente;L’Insurrection;Au-delà du mur
 L’Épreuve||James Dashner|Le Labyrinthe;La Terre brûlée;Le Remède mortel
 Twilight||Stephenie Meyer|Fascination/Twilight;Tentation;Hésitation;Révélation
@@ -21,6 +23,7 @@ Les Fourmis|La Trilogie des fourmis|Bernard Werber|Les Fourmis;Le Jour des fourm
 À la croisée des mondes||Philip Pullman|Les Royaumes du Nord;La Tour des anges;Le Miroir d’ambre
 !La Tour sombre||Stephen King|Le Pistolero;Les Trois Cartes;Terres perdues;Magie et cristal;Les Loups de la Calla;Le Chant de Susannah;La Tour sombre
 Le Problème à trois corps||Liu Cixin,刘慈欣|Le Problème à trois corps;La Forêt sombre;La Mort immortelle
+!Le Trône de fer||George R. R. Martin|+
 !Le Seigneur des anneaux||J. R. R. Tolkien|La Communauté de l’anneau/La Fraternité de l’anneau;Les Deux Tours;Le Retour du roi
 Autre-Monde||Maxime Chattam|L’Alliance des trois;Malronce;Le Cœur de la Terre;Entropia;Oz;Neverland;Genèse
 Tara Duncan||Sophie Audouin-Mamikonian|Les Sortceliers;Le Livre interdit;Le Sceptre maudit;Le Dragon renégat;Le Continent interdit;Dans le piège de Magister;L’Invasion fantôme;L’Impératrice maléfique;Contre la Reine noire;Dragons contre démons;La Guerre des planètes;L’Ultime Combat
@@ -28,7 +31,7 @@ La Servante écarlate||Margaret Atwood|La Servante écarlate;Les Testaments
 La Passe-miroir||Christelle Dabos|Les Fiancés de l’hiver;Les Disparus du Clairdelune;La Mémoire de Babel;La Tempête des échos
 Millénium|Millennium|Stieg Larsson,David Lagercrantz|Les hommes qui n’aimaient pas les femmes;La Fille qui rêvait d’un bidon d’essence et d’une allumette;La Reine dans le palais des courants d’air;Ce qui ne me tue pas;La Fille qui rendait coup pour coup;La Fille qui devait mourir
 Les Cantos d’Hypérion||Dan Simmons|Hypérion;La Chute d’Hypérion;Endymion;L’Éveil d’Endymion
-Dune||Frank Herbert|Dune;Le Messie de Dune;Les Enfants de Dune;L’Empereur-dieu de Dune;Les Hérétiques de Dune;La Maison des mères
+Dune|Le Cycle de Dune|Frank Herbert|Dune;Le Messie de Dune;Les Enfants de Dune;L’Empereur-dieu de Dune;Les Hérétiques de Dune;La Maison des mères
 Fondation||Isaac Asimov|Fondation;Fondation et Empire;Seconde Fondation;Fondation foudroyée;Terre et Fondation
 !Le Monde de Narnia|Narnia,Les Chroniques de Narnia|C. S. Lewis|Le Neveu du magicien;Le Lion, la Sorcière blanche et l’Armoire magique;Le Cheval et son écuyer;Le Prince Caspian;L’Odyssée du Passeur d’aurore;Le Fauteuil d’argent;La Dernière Bataille
 L’Amie prodigieuse||Elena Ferrante|L’Amie prodigieuse;Le Nouveau Nom;Celle qui fuit et celle qui reste;L’Enfant perdue

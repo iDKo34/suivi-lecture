@@ -32,13 +32,13 @@ test('rapprochement avec les fiches', () => {
 });
 test('avancer une fiche : pourcentage, pages, début et fin', () => {
   const k = one({ Title: 'Dune' });
-  const pct = K.advance(mk({ status: 'encours', unit: 'pct', pct: 10 }), k, NOW);
+  const pct = K.advance(mk({ format: 'epub', status: 'encours', unit: 'pct', pct: 10 }), k, NOW);
   assert.deepEqual([pct.pct, pct.updatedAt, pct.kobo], [40, k.readAt, k.id]);
   assert.equal(K.advance(pct, k, NOW), pct, 'un second import ne change rien');
-  const pages = K.advance(mk({ status: 'encours', pages: 301, page: 5 }), k, NOW);
+  const pages = K.advance(mk({ format: 'epub', status: 'encours', pages: 301, page: 5 }), k, NOW);
   assert.deepEqual([pages.unit, pages.page], ['pages', 120]);
   assert.equal(K.advance(pages, k, NOW), pages);
-  const begun = K.advance(mk({ status: 'alire' }), k, NOW);
+  const begun = K.advance(mk({ format: 'epub', status: 'alire' }), k, NOW);
   assert.deepEqual([begun.status, begun.pct, begun.startedAt], ['encours', 40, k.readAt]);
   const end = one({ Title: 'Dune', ReadStatus: 2, ___PercentRead: 100, LastTimeFinishedReading: '2026-12-20T10:00:00Z' });
   const done = K.advance(pct, end, NOW);
@@ -47,13 +47,24 @@ test('avancer une fiche : pourcentage, pages, début et fin', () => {
   assert.equal(cleanBook(done, NOW).kobo, k.id, 'le lien survit à une sauvegarde');
 });
 test('ce qui est coché d’office', () => {
-  const books = [mk({ id: 'a', title: 'Dune', status: 'encours', unit: 'pct', pct: 10 }), mk({ id: 'b', title: 'Fondation', status: 'encours', unit: 'pct', pct: 80 }),
-    mk({ id: 'c', title: 'Saga', status: 'encours', unit: 'pct', pct: 40 }), mk({ id: 'd', title: 'Monster', status: 'lu', finishedAt: NOW })];
+  const books = [mk({ id: 'a', title: 'Dune', format: 'epub', status: 'encours', unit: 'pct', pct: 10 }), mk({ id: 'b', title: 'Fondation', format: 'epub', status: 'encours', unit: 'pct', pct: 80 }),
+    mk({ id: 'c', title: 'Saga', format: 'epub', status: 'encours', unit: 'pct', pct: 40 }), mk({ id: 'd', title: 'Monster', format: 'epub', status: 'lu', finishedAt: NOW })];
   const list = K.koboBooks([row({ Title: 'Dune' }), row({ Title: 'Fondation' }), row({ Title: 'Saga' }), row({ Title: 'Monster', ___PercentRead: 97 }),
     row({ Title: 'Neuf' }), row({ Title: 'Vieux', ReadStatus: 2 }), row({ Title: 'Fermé', ReadStatus: 0 })]);
   const p = K.plan(list, books, NOW);
   assert.deepEqual(Object.fromEntries(p.rows.map((r) => [r.k.raw, [r.target, r.on]])), { Dune: ['a', true], Fondation: ['b', false], Neuf: [null, true], Vieux: [null, false] });
   assert.deepEqual([p.same, p.closed], [2, 1]);
+});
+test('un livre papier lu aussi sur la Kobo garde les deux formats sur sa fiche', () => {
+  const paper = mk({ id: 'a', title: 'Dune', status: 'encours', unit: 'pct', pct: 40 }); const k = one({ Title: 'Dune' });
+  const both = K.advance(paper, k, NOW);
+  assert.deepEqual([both.copies, both.pct, both.updatedAt, both.kobo], [{ papier: true, epub: true }, 40, paper.updatedAt, k.id]);
+  assert.equal(K.advance(both, k, NOW), both, 'un second import ne change rien');
+  assert.deepEqual([K.plan([k], [paper], NOW).rows[0].on, K.plan([k], [both], NOW).same], [true, 1]);
+  const read = mk({ id: 'a', title: 'Dune', status: 'lu', finishedAt: NOW });
+  assert.deepEqual([K.advance(read, k, NOW).status, K.goesBack(read, k)], ['lu', false], 'un livre lu le reste');
+  assert.deepEqual(K.advance(mk({ title: 'Dune', copies: { papier: true, epub: false } }), k, NOW).copies, { papier: true, epub: true });
+  assert.equal(K.likeness(one({ Title: 'Autre', ISBN: '9782070612758' }), mk({ isbn: '9782266320542', isbns: ['9782070612758'] })), 3);
 });
 test('deux fiches possibles : à confirmer', () => {
   const p = K.plan(K.koboBooks([row({ Title: 'Dune' })]), [mk({ id: 'a', title: 'Dune' }), mk({ id: 'b', title: 'Dune', authors: ['Kevin'] })], NOW);
