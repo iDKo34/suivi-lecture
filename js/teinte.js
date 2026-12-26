@@ -71,7 +71,7 @@ export const unreadable = (url) => /^https:\/\/(?:books\.google|catalogue\.bnf)\
 export const learned = (url) => known[url]?.v === RULE;
 
 /** Lit la couleur d'une couverture une seule fois. Sans réseau ou sans permission du site, la couleur du nom reste. */
-export async function learn(url, src = url) {
+export async function learn(url, src = url, photo = src.startsWith('data:')) {
   const local = src.startsWith('data:'); // image gardée sur le téléphone : ni réseau ni permission
   if (!src || learned(url) || asked.has(src) || unreadable(src) || (!local && !navigator.onLine)) return false;
   asked.add(src);
@@ -86,7 +86,7 @@ export async function learn(url, src = url) {
     const c = document.createElement('canvas'); c.width = 32; c.height = 48;
     const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, 32, 48);
     const { data } = ctx.getImageData(0, 0, 32, 48);
-    known[url] = { ...dominant(local ? neutral(data) : data), v: RULE };
+    known[url] = { ...dominant(photo ? neutral(data) : data), v: RULE };
     const keys = Object.keys(known); if (keys.length > MAX) delete known[keys[0]];
     try { localStorage.setItem(KEY, JSON.stringify(known)); } catch { /* simple cache */ }
     return true;

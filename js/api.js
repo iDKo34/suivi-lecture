@@ -1,6 +1,7 @@
 import { ROMAN, UNIVERSE, UNIVERSE_WORD, cleanBook, guessGenres, guessKind, label, norm, parseTitle, titleParts, tomesFromTitles, validIsbn } from './logic.js';
 import { SERIES } from './series.js';
-import { isbn10, isbn13, pickBnf, pickTome } from './bnf.js';
+import { bookOf, isbn10, isbn13, pickBnf, pickTome, readRecords } from './bnf.js';
+import { coverQueries, sameBook, sharper } from './couv.js';
 
 const FIELDS = 'key,title,author_name,author_alternative_name,cover_i,subject,publisher,first_publish_year,edition_count,number_of_pages_median,series_key,series_name,series_position,editions,editions.title,editions.cover_i,editions.isbn,editions.language,editions.publisher';
 const SUBJECTS = {
@@ -300,6 +301,66 @@ export async function details(b) {
   const same = (o) => (b.volume != null ? o.volume === b.volume && norm(o.series) === norm(b.series) : norm(o.title) === norm(b.title));
   const hit = (await openLibrary(q)).filter(same).find((o) => o.cover);
   return hit ? { cover: hit.cover, pages: hit.pages, isbn: hit.isbn } : null;
+}
+
+// ---------- Couvertures des autres éditions ----------
+
+const olCover = (id) => `https://covers.openlibrary.org/b/id/${id}-M.jpg`;
+async function googleCovers(q, keep) {
+  const params = new URLSearchParams({ q, maxResults: '40', printType: 'books', country: 'FR', key: GOOGLE_KEY });
+  const data = await getJson(`https://www.googleapis.com/books/v1/volumes?${params}`, { referrerPolicy: 'no-referrer-when-downgrade' });
+  return (data.items || []).map(({ volumeInfo: v = {} }) => ({
+    title: [v.title, v.subtitle].filter(Boolean).join(' : '), authors: v.authors || [], french: v.language === 'fr',
+    cover: sharper((v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')),
+  })).filter((o) => o.cover && keep(o));
+}
+/** Les éditions d'une œuvre : toutes les françaises, et quelques autres. */
+async function editionCovers(key) {
+  const { entries = [] } = await getJson(`https://openlibrary.org${key}/editions.json?limit=500`, {}, 25000);
+  const all = entries.filter((e) => e.covers?.[0] > 0)
+    .map((e) => ({ title: e.title || '', cover: olCover(e.covers[0]), french: (e.languages || []).some((l) => l.key === '/languages/fre') }));
+  return [...all.filter((o) => o.french), ...all.filter((o) => !o.french).slice(0, 9)];
+}
+async function openCovers(q, keep) {
+  const docs = (await olDocs(q, { limit: '10' })).map((d) => ({ d, ed: d.editions?.docs?.[0] || {} }))
+    .filter(({ d, ed }) => [ed.title, d.title].some((title) => title && keep({ title, authors: [...(d.author_name || []), ...(d.author_alternative_name || [])] })));
+  const res = await Promise.allSettled(docs.slice(0, 2).map(({ d }) => editionCovers(d.key)));
+  return docs.flatMap(({ d, ed }, i) => [
+    ...(ed.cover_i > 0 ? [{ title: ed.title || d.title, cover: olCover(ed.cover_i), french: [ed.language].flat().includes('fre') }] : []), ...(res[i]?.value || [])]);
+}
+async function bnfCovers({ title, author }, keep) {
+  const xml = await bnfXml(`bib.title all "${title}"${author ? ` and bib.author all "${author}"` : ''}`, 20, 20000);
+  const books = readRecords(xml).map(bookOf).filter((o) => o?.cover)
+    .map((o) => ({ title: [o.series, o.whole, o.title, o.extra].filter(Boolean).join(' '), volume: o.volume, authors: o.authors, cover: o.cover, french: true }))
+    .filter(keep).slice(0, 8);
+  const ok = await Promise.all(books.map((o) => shows(o.cover))); // la BnF n'a pas l'image de toutes ses notices
+  return books.filter((_, i) => ok[i]);
+}
+/**
+ * Cherche les couvertures d'un livre, ou celles d'un texte libre `q`. `add([{ title, cover, french }])` est appelée à chaque
+ * réponse, sans doublon d'adresse. Renvoie le nombre de demandes restées sans réponse ; échoue si aucune n'a abouti.
+ */
+export async function findCovers(b, q, add) {
+  const seen = new Set();
+  const give = (list) => {
+    const news = list.filter((o) => !seen.has(o.cover) && seen.add(o.cover)); if (news.length) add(news);
+  };
+  const jobs = [];
+  if (q) {
+    const code = validIsbn(q); const text = code ? `isbn:${code}` : plain(q); const any = () => true;
+    jobs.push(googleCovers(text, any), openCovers(text, any));
+    if (!code) jobs.push(bnfCovers({ title: text }, any));
+  } else {
+    const keep = (o) => sameBook(b, o) && (!o.authors?.length || sameAuthor({ author_name: o.authors }, b.authors || []));
+    if (validIsbn(b.isbn)) jobs.push(googleCovers(`isbn:${b.isbn}`, keep), openCovers(`isbn:${b.isbn}`, keep));
+    for (const x of coverQueries(b)) {
+      jobs.push(googleCovers(`intitle:${x.title}${x.author ? ` inauthor:${x.author}` : ''}`, keep), openCovers(`${x.title} ${x.author}`.trim(), keep), bnfCovers(x, keep));
+    }
+  }
+  const res = await Promise.allSettled(jobs.map((j) => j.then(give)));
+  const failed = res.filter((r) => r.status === 'rejected').length;
+  if (failed === res.length) throw new Error('catalogues');
+  return failed;
 }
 
 // ---------- Séries ----------
