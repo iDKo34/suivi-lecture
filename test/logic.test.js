@@ -137,3 +137,11 @@ test('widget : livres publiés et avancées reprises', () => {
   assert.equal(books[0].page, 100); assert.equal(books[0].status, 'encours'); assert.equal(books[1].page, 0); assert.equal(books[2].pct, 9);
   assert.equal(L.applyWidget(books, [{ id: 'a', unit: 'pages', value: 1, at: NOW }]), false, 'une avancée plus vieille que la fiche est ignorée');
 });
+test('couvertures photographiées : dans la sauvegarde, et rien d’autre', () => {
+  const jpg = 'data:image/jpeg;base64,/9j/4AAQ=='; const books = [mk({ title: 'A', cover: 'photo:a-1' }), mk({ title: 'B', cover: 'photo:b' }), mk({ title: 'C', cover: 'photo:"><img>' })];
+  assert.deepEqual(books.map((b) => b.cover), ['photo:a-1', 'photo:b', '']);
+  const text = JSON.stringify({ ...L.emptyState(), books, photos: { 'photo:a-1': jpg, 'photo:b': 'data:text/html;base64,AAAA', 'photo:autre': jpg } });
+  const st = L.readBackup(text);
+  assert.equal(st.photos, undefined); assert.deepEqual(L.backupPhotos(text, st.books), { 'photo:a-1': jpg });
+  assert.deepEqual(L.backupPhotos('{"books":[]}', st.books), {});
+});
