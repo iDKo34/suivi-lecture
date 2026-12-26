@@ -218,17 +218,38 @@ export function mergeIsbn(isbn, { bnf = null, google: g = [], ol = [] }) {
     kind: bnf?.kind || kinds.find((k) => k !== 'roman') || 'roman',
     pages: bnf?.pages || first('pages'), cover: first('cover', open) || first('cover', goog),
   });
+  // Open Library compte le traducteur parmi les auteurs : une série connue dit qui a écrit le roman.
+  const writers = book.kind === 'roman' && series ? entryOf(book)?.authors : null;
+  const mine = writers ? book.authors.filter((a) => sameAuthor({ author_name: writers }, [a])) : [];
+  if (mine.length) book.authors = mine;
   const { id, ...rest } = book;
   const check = !bnf && !sure.length ? 'livre' : series && volume == null ? 'tome' : '';
   // La couverture de la BnF doit d'abord être essayée : elle n'existe pas pour tous ses livres.
   return { ...rest, ...(check ? { check } : {}), ...(bnf?.cover && !first('cover', open) ? { tryCover: bnf.cover } : {}) };
 }
 
-async function bnfXml(query, max, wait) {
-  const params = new URLSearchParams({ version: '1.2', operation: 'searchRetrieve', maximumRecords: String(max), query });
-  const res = await fetch(`https://catalogue.bnf.fr/api/SRU?${params}`, { signal: AbortSignal.timeout(wait) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+/**
+ * La BnF est un service public sans clé : une demande à la fois, espacées, chaque réponse gardée le temps de la visite.
+ * Après deux échecs de suite, elle est laissée tranquille cinq minutes et les autres catalogues répondent seuls.
+ */
+const bnf = { last: Promise.resolve(), fails: 0, until: 0, seen: new Map() };
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+function bnfXml(query, max, wait) {
+  if (bnf.seen.has(query)) return Promise.resolve(bnf.seen.get(query));
+  const run = bnf.last.then(async () => {
+    if (Date.now() < bnf.until) throw new Error('BnF en pause');
+    const params = new URLSearchParams({ version: '1.2', operation: 'searchRetrieve', maximumRecords: String(max), query });
+    try {
+      const res = await fetch(`https://catalogue.bnf.fr/api/SRU?${params}`, { signal: AbortSignal.timeout(wait) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xml = await res.text(); bnf.fails = 0; bnf.seen.set(query, xml); return xml;
+    } catch (e) {
+      bnf.fails += 1; if (bnf.fails >= 2) { bnf.fails = 0; bnf.until = Date.now() + 300000; }
+      throw e;
+    }
+  });
+  bnf.last = run.catch(() => {}).then(() => pause(600));
+  return run;
 }
 async function googleIsbn(isbn, codes) {
   const params = new URLSearchParams({ q: `isbn:${isbn}`, country: 'FR', key: GOOGLE_KEY });
@@ -259,7 +280,7 @@ export async function byIsbn(raw, { patient = false } = {}) {
   const valid = validIsbn(raw); if (!valid) return null;
   const isbn = isbn13(valid); const codes = [isbn, isbn10(isbn)].filter(Boolean);
   const ask = () => bnfXml(`bib.isbn any "${codes.join(' ')}"`, 5, patient ? 25000 : 12000);
-  const [b, g, o] = await Promise.allSettled([patient ? ask().catch(ask) : ask(), googleIsbn(isbn, codes), olIsbn(isbn, codes)]);
+  const [b, g, o] = await Promise.allSettled([ask(), googleIsbn(isbn, codes), olIsbn(isbn, codes)]);
   if ([b, g, o].every((r) => r.status === 'rejected')) throw new Error('catalogues');
   const book = mergeIsbn(isbn, { bnf: b.value ? pickBnf(b.value, isbn) : null, google: g.value, ol: o.value });
   return book && { ...await withCover(book), complete: b.status === 'fulfilled' };
@@ -267,8 +288,8 @@ export async function byIsbn(raw, { patient = false } = {}) {
 /** Un tome sans ISBN, retrouvé par sa série et son auteur : { authors, kind, pages, cover }, ou null. */
 export async function byTome({ series, volume, authors }) {
   if (!series || volume == null || !authors?.length) return null;
-  const ask = () => bnfXml(`bib.title all "${plain(series)}" and bib.author all "${plain(authors[0])}"`, 60, 30000);
-  const b = pickTome(await ask().catch(ask), series, volume);
+  const xml = await bnfXml(`bib.title all "${plain(series)}" and bib.author all "${plain(authors[0])}"`, 60, 30000);
+  const b = pickTome(xml, series, volume);
   // Une autre édition peut avoir un autre nombre de pages.
   return b && withCover({ title: '', series, volume, authors, kind: b.kind, pages: null, cover: '', tryCover: b.cover, isbn: '' });
 }

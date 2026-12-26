@@ -48,6 +48,7 @@ test('Star Wars : une seule série par cycle, sans faux auteurs', () => {
   assert.equal(one({ google: [it('Star Wars Republic Commando - Tome 3 True colors', k)] }), 'Republic Commando 3 True Colors');
   assert.equal(one({ google: [it('Republic commando', k, { subtitle: 'Triple Zéro' })] }), 'Republic Commando 2 Triple zéro');
   assert.deepEqual(mergeIsbn('9782265086548', { google: [it('Republic Commando', ['Anonimo', ...k], { subtitle: 'True Colors' })] }).authors, k);
+  assert.deepEqual(mergeIsbn('9782070643028', { ol: [it('Harry Potter à l\'école des sorciers', ['J. K. Rowling', 'Jean-François Ménard'])] }).authors, ['J. K. Rowling']);
   assert.equal(at(mergeIsbn('9782266324984', { google: [it('La chute de l\'étoile', ['Claudia Gray'])] })), 'La Haute République 5 La Chute de l’étoile');
   assert.equal(seriesName('Marvel Zombies'), 'Marvel Zombies'); assert.equal(seriesName('Star Wars'), 'Star Wars');
   assert.equal(seriesName('Le cycle de Dune', ['Frank Herbert']), 'Dune');

@@ -532,8 +532,9 @@ async function findRight(q) {
 }
 function useRight(i) {
   const { title, authors, series, volume, kind, genres, pages, cover: found, isbn, check } = tidyName(rightHits[i]); const d = ui.draft;
-  // L'ISBN déjà là vient du livre lui-même : celui d'un résultat de recherche peut être celui d'une autre édition.
-  Object.assign(d, { title, authors, series, volume, kind, genres, pages, check, isbn: d.isbn || isbn, cover: isPhoto(d.cover) ? d.cover : found });
+  // L'ISBN déjà là vient du livre lui-même, sauf si un autre vient d'être tapé : un résultat de recherche peut être une autre édition.
+  const typed = validIsbn($('#right').q.value);
+  Object.assign(d, { title, authors, series, volume, kind, genres, pages, check, isbn: typed ? isbn : d.isbn || isbn, cover: isPhoto(d.cover) ? d.cover : found });
   delete d.ref; delete d.auto; closeSheet(); fillSeries(d);
 }
 
@@ -556,7 +557,7 @@ async function verifyStart() {
     step();
   };
   const todo = state.books.filter((b) => b.isbn);
-  await Promise.all([1, 2].map(async () => { while (live() && todo.length) { const b = todo.shift(); await look(b, () => byIsbn(b.isbn, { patient: true })); } }));
+  while (live() && todo.length) { const b = todo.shift(); await look(b, () => byIsbn(b.isbn, { patient: true })); }
   for (const b of state.books.filter((x) => !x.isbn)) { if (!live()) return; await look(b, () => byTome({ ...b, authors: b.authors.length ? b.authors : authors[norm(b.series)] })); }
   if (!live()) return;
   run.rows = untangle(run.rows, state.books).filter((r) => get(r.id)).sort((x, y) => bySeries(get(x.id), get(y.id)));
