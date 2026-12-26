@@ -6,7 +6,9 @@ import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favou
 import { drawWall } from './mur.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
-import { search, byIsbn, discover, details, seriesOf, tomesOf, builtin } from './api.js';
+import { search, byIsbn, byTome, seriesName, discover, details, seriesOf, tomesOf, builtin } from './api.js';
+import { corrections, untangle, changes } from './verif.js';
+import { isbn13 } from './bnf.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
 import * as kobo from './kobo.js';
@@ -108,10 +110,12 @@ function addBook(raw) {
   state.books.push(full); commit(); persist();
   return full;
 }
+/** Deux ISBN différents d'une série dont le tome manque : « Naruto » et « Naruto » peuvent être deux tomes. */
+const otherTome = (a, b) => !!(a.isbn && b.isbn && a.isbn !== b.isbn && [a, b].some((x) => x.series && x.volume == null && norm(x.title) === norm(x.series)));
 const duplicate = (b, exceptId) => state.books.find((o) => o.id !== exceptId
-  && ((b.isbn && o.isbn === b.isbn) || bookKey(o) === bookKey(b)
+  && ((b.isbn && o.isbn === b.isbn) || (bookKey(o) === bookKey(b) && !otherTome(b, o))
     // La série peut n'être connue que d'un côté : le titre et l'auteur suffisent alors.
-    || ((b.volume == null || o.volume == null) && norm(o.title) === norm(b.title) && norm(o.authors[0]) === norm(b.authors[0]))));
+    || ((b.volume == null || o.volume == null) && norm(o.title) === norm(b.title) && norm(o.authors[0]) === norm(b.authors[0]) && !otherTome(b, o))));
 const catalog = () => [...found.items, ...CATALOG];
 const picks = (after) => recommend({ ...state, catalog: catalog(), lists: found.series }, { after })
   .map((p) => (p.known || p.item.cover ? p : { ...p, item: { ...p.item, ...found.details[bookKey(p.item)] } }));
@@ -153,6 +157,13 @@ function sameName(r) {
   const key = r.ref && Object.keys(found.series).find((k) => found.series[k].ref === r.ref);
   const mine = key && state.books.find((b) => norm(b.series) === key);
   return mine ? { ...r, series: mine.series } : r;
+}
+/** Le nom de série d'un livre trouvé, écrit comme dans tes livres : « Star Wars - Republic commando » rejoint « Republic Commando ». */
+function tidyName(b) {
+  if (!b.series) return b;
+  const name = seriesName(b.series, b.authors);
+  const mine = state.books.find((o) => o.series && norm(seriesName(o.series, o.authors)) === norm(name));
+  return { ...b, series: mine?.series || name };
 }
 /** Complète la série des livres déjà là, une seule fois par livre, puis la liste des tomes. */
 let tidying = false;
@@ -441,8 +452,9 @@ async function runSearch(q) {
   }
   paint();
 }
-async function lookup(isbn) {
-  const mine = state.books.find((b) => b.isbn === isbn);
+async function lookup(raw) {
+  const isbn = isbn13(raw);
+  const mine = state.books.find((b) => b.isbn && isbn13(b.isbn) === isbn);
   if (mine) { ui.results = null; toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${mine.id}`); return; }
   let book = null; let failed = false;
   try { book = await byIsbn(isbn); } catch { failed = true; }
@@ -453,7 +465,7 @@ async function lookup(isbn) {
 
 // ---------- Fiche : formulaire ----------
 function openForm(raw, id) {
-  ui.draft = { status: 'alire', format: 'papier', owned: true, kind: 'roman', genres: [], authors: [], rating: 0, ...sameName(raw), id };
+  ui.draft = { status: 'alire', format: 'papier', owned: true, kind: 'roman', genres: [], authors: [], rating: 0, ...(id ? raw : tidyName(sameName(raw))), id };
   go(`fiche${id ? `/${id}` : ''}`);
   fillSeries(ui.draft);
 }
@@ -462,9 +474,12 @@ function form() {
   return h`<div class="row"><button class="btn quiet" style="margin-left:-10px" data-act="back" aria-label="Retour">${icon('back')}</button><h1>${d.id ? 'Modifier la fiche' : 'Nouvelle fiche'}</h1></div>
   <form id="book" class="stack top" style="gap:20px" novalidate>
     <div id="d-cover">${coverButton({ title: '', ...d }, 'mid')}</div>
+    ${d.check === 'livre' && h`<p class="card small" role="status">Aucun catalogue ne confirme ce code-barres. Vérifie que c’est bien ton livre.</p>`}
+    <button type="button" class="btn" data-act="right">Ce n’est pas le bon livre ?</button>
     <label class="f">Titre<input name="title" value="${d.title}" autocomplete="off"></label>
     <label class="f">Auteurs, séparés par des virgules<input name="authors" value="${(d.authors || []).join(', ')}" autocomplete="off"></label>
     <div class="three"><label class="f">Série<input name="series" value="${d.series}" list="series" autocomplete="off"></label><label class="f">Tome<input name="volume" inputmode="decimal" value="${d.volume}"></label></div>
+    ${d.check === 'tome' && !d.volume && h`<p class="small" role="status">Les catalogues ne donnent pas le numéro du tome. S’il est sur la couverture, ajoute-le ici.</p>`}
     <datalist id="series">${[...new Set(state.books.map((b) => b.series).filter(Boolean))].map((s) => h`<option value="${s}">`)}</datalist>
     <div id="d-series" aria-live="polite">${draftSeries()}</div>
     ${!d.id && h`<div><p class="lab">Où en es-tu ?</p><div class="chips">${Object.entries(STATUSES).map(([k, t]) => chip('d-status', k, t, d.status === k))}</div></div>`}
@@ -496,6 +511,78 @@ function submitForm(el) {
   if (!['lu', 'abandonne'].includes(book.status)) book.rating = 0;
   addBook(book); ui.draft = null; Object.assign(ui, { results: null, searching: '' });
   toast(`${label(book)} est ajouté.`); go(book.status === 'encours' ? '' : 'livres');
+}
+
+/** Remplace les informations de la fiche par celles d'un autre livre ; statut, note, avis et avancée restent. */
+let rightHits = [];
+function rightSheet() {
+  rightHits = []; sheet.dataset.kind = 'right';
+  openSheet(h`<div class="stack"><h2>Trouver le bon livre</h2><p class="small soft">Ton statut, ta note et ton avis sont gardés.</p>
+    <form id="right" class="row" style="flex-wrap:nowrap"><input type="search" name="q" placeholder="Titre, auteur ou ISBN" aria-label="Titre, auteur ou ISBN" value="${ui.draft.isbn}" enterkeyhint="search" autocomplete="off"><button class="btn main">Chercher</button></form>
+    <div id="right-hits" aria-live="polite"></div><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+}
+async function findRight(q) {
+  const el = $('#right-hits'); el.innerHTML = put(h`<p class="soft small">Recherche en cours…</p>`);
+  let text = 'Aucun livre trouvé. Essaie avec le titre et l’auteur.';
+  try { const isbn = validIsbn(q); rightHits = isbn ? [await byIsbn(isbn, { patient: true })].filter(Boolean) : await search(q); } catch { rightHits = []; text = 'Les catalogues ne répondent pas. Réessaie dans un moment, ou corrige la fiche à la main.'; }
+  if (!el.isConnected) return;
+  el.innerHTML = put(rightHits.length ? rightHits.map((b, i) => h`<button class="item" data-act="right-use" data-v="${i}">${cover(b)}<div><h3>${label(b)}</h3>
+    ${b.series && b.title !== label(b) ? h`<p class="small">${b.title}</p>` : ''}<p class="small soft">${b.authors.join(', ') || 'Auteur inconnu'}</p></div></button>`) : h`<p class="small">${text}</p>`);
+  learnTints();
+}
+function useRight(i) {
+  const { title, authors, series, volume, kind, genres, pages, cover: found, isbn, check } = tidyName(rightHits[i]); const d = ui.draft;
+  // L'ISBN déjà là vient du livre lui-même : celui d'un résultat de recherche peut être celui d'une autre édition.
+  Object.assign(d, { title, authors, series, volume, kind, genres, pages, check, isbn: d.isbn || isbn, cover: isPhoto(d.cover) ? d.cover : found });
+  delete d.ref; delete d.auto; closeSheet(); fillSeries(d);
+}
+
+// ---------- Vérification des fiches enregistrées ----------
+let review = null;
+async function verifyStart() {
+  const run = review = { rows: [], at: 0, all: state.books.length, missed: 0 }; sheet.dataset.kind = 'verify';
+  openSheet(h`<div class="stack"><h2>Vérifier mes livres</h2><p class="soft" role="status" id="verify-at">Recherche dans les catalogues…</p>
+    <p class="small soft">Compte quelques minutes. Rien n’est modifié pour l’instant.</p><button class="btn quiet wide" data-act="close">Arrêter</button></div>`);
+  const live = () => review === run && sheet.open && sheet.dataset.kind === 'verify';
+  const step = () => { run.at += 1; const el = $('#verify-at'); if (el) el.textContent = `${run.at} sur ${run.all}`; };
+  const authors = {}; // les tomes sans ISBN se retrouvent grâce à l'auteur d'un tome voisin
+  const look = async (b, ask) => {
+    try {
+      const f = await ask(); const p = f && corrections(b, f);
+      if (f?.series && f.authors.length) authors[norm(f.series)] ||= f.authors;
+      if (p) run.rows.push({ id: b.id, patch: p, on: true });
+      if (f && f.complete === false) run.missed += 1;
+    } catch { run.missed += 1; }
+    step();
+  };
+  const todo = state.books.filter((b) => b.isbn);
+  await Promise.all([1, 2].map(async () => { while (live() && todo.length) { const b = todo.shift(); await look(b, () => byIsbn(b.isbn, { patient: true })); } }));
+  for (const b of state.books.filter((x) => !x.isbn)) { if (!live()) return; await look(b, () => byTome({ ...b, authors: b.authors.length ? b.authors : authors[norm(b.series)] })); }
+  if (!live()) return;
+  run.rows = untangle(run.rows, state.books).filter((r) => get(r.id)).sort((x, y) => bySeries(get(x.id), get(y.id)));
+  verifySheet(); sheet.scrollTop = 0;
+}
+const bare = (rows = []) => state.books.filter((b) => !hasCover(b) && !rows.some((r) => r.on && r.id === b.id && r.patch.cover));
+function verifySheet() {
+  const { rows, missed } = review; const n = rows.filter((r) => r.on).length; const left = bare(rows);
+  openSheet(h`<div class="stack"><h2>${rows.length ? n2(rows.length, 'fiche à corriger', 'fiches à corriger') : 'Rien à corriger'}</h2>
+    ${rows.length ? h`<p class="small soft">Décoche les fiches à laisser telles quelles. Statuts, notes, avis et photos ne changent pas.</p>
+      <div>${rows.map((r, i) => { const b = get(r.id); return h`<div class="koboRow"><label><input type="checkbox" data-verify="${i}" ${r.on ? 'checked' : ''}><span><b>${b.title}</b>
+        ${changes(b, r.patch, KINDS).map((c) => h`<span class="small">${c.what} : <span class="soft" style="display:inline">${c.from}</span> → ${c.to}</span>`)}</span></label></div>`; })}</div>` : ''}
+    ${missed ? h`<p class="small">${n2(missed, 'livre n’a pas pu être vérifié', 'livres n’ont pas pu être vérifiés')} en entier : un catalogue n’a pas répondu. Relance la vérification plus tard.</p>` : ''}
+    ${left.length ? h`<p class="small soft">Sans couverture, à photographier depuis leur fiche : ${left.map(label).join(' ; ')}.</p>` : ''}
+    ${rows.length ? h`<button class="btn main wide" data-act="verify-apply" ${n ? '' : 'disabled'}>${n ? `Corriger ${n2(n, 'fiche')}` : 'Corriger'}</button>` : ''}
+    <button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+}
+function verifyApply() {
+  const rows = review.rows.filter((r) => r.on); const before = structuredClone(state); review = null;
+  for (const { id, patch } of rows) {
+    const i = state.books.findIndex((b) => b.id === id);
+    // `updatedAt` ne bouge pas : ce n'est pas une lecture.
+    if (i >= 0) state.books[i] = cleanBook({ ...state.books[i], ...patch });
+  }
+  commit(); closeSheet();
+  toast(`${n2(rows.length, 'fiche corrigée', 'fiches corrigées')}.`, () => { replaceState(before); commit(); render(); });
 }
 
 // ---------- Fiche : lecture ----------
@@ -751,10 +838,11 @@ function settings() {
       <div class="row top"><button class="btn" data-act="cal-google">Google Agenda</button><button class="btn" data-act="cal-ics">Autre agenda</button></div></section>
     ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
     <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button></section>
+    ${state.books.length ? h`<section><h2>Vérifier mes livres</h2><p class="soft small">Compare tes fiches aux catalogues : titres, séries, auteurs, pages et couvertures. Tu choisis ensuite quoi corriger.</p><button class="btn top" data-act="verify">Vérifier mes livres</button></section>` : ''}
     <section><h2>Sauvegarde</h2><p class="soft small">Tes livres sont seulement sur ce téléphone. ${state.lastExport ? `Dernière sauvegarde le ${fdate(state.lastExport)}.` : 'Aucune sauvegarde pour l’instant.'}</p>
       <div class="row top"><button class="btn main" data-act="export">Enregistrer une sauvegarde</button><button class="btn" data-act="import">Reprendre une sauvegarde</button></div></section>
     ${Object.keys(state.dismissed).length ? h`<section><h2>Conseils écartés</h2><p class="soft small">Un livre écarté revient au bout de 30 jours.</p><button class="btn top" data-act="undismiss">Tout proposer à nouveau</button></section>` : ''}
-    <section><p class="small soft">${n2(state.books.length, 'livre')} sur ce téléphone. Infos des livres : Open Library et Google Books.</p></section>`;
+    <section><p class="small soft">${n2(state.books.length, 'livre')} sur ce téléphone. Infos des livres : BnF, Open Library et Google Books.</p></section>`;
 }
 
 // ---------- Panneaux ----------
@@ -816,7 +904,8 @@ async function scanSheet() {
   sheet.dataset.kind = 'scan';
   const video = $('video', sheet);
   try {
-    const stop = await startScan(video, (isbn) => { stopScan = null; navigator.vibrate?.(60); foundIsbn(isbn); });
+    const stop = await startScan(video, (isbn) => { stopScan = null; navigator.vibrate?.(60); foundIsbn(isbn); },
+      () => { const msg = $('#scan-msg'); if (msg) msg.textContent = 'Ce code-barres n’est pas un ISBN. Vise celui qui commence par 978 ou 979.'; });
     if (sheet.open && video.isConnected) stopScan = stop; else stop();
   } catch (e) {
     const msg = $('#scan-msg'); if (!msg) return;
@@ -1039,6 +1128,8 @@ const ACTIONS = {
   back: () => { if (history.length > 1) history.back(); else go('livres'); },
   manual: () => openForm({ title: validIsbn(ui.searching) ? '' : ui.searching }),
   choose: (v) => openForm(ui.results[v]),
+  right: rightSheet, 'right-use': useRight,
+  verify: () => { if (navigator.onLine) verifyStart(); else toast('Pas de réseau : réessaie avec une connexion.'); }, 'verify-apply': verifyApply,
   edit: (v) => openForm({ ...get(v) }, v),
   filter: (v) => { ui.filter = v; render(); },
   view: (v) => { prefs.view = v; savePrefs(); render(); },
@@ -1107,6 +1198,7 @@ document.addEventListener('click', (e) => {
 });
 const FORMS = {
   search: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); runSearch(q); } },
+  right: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); findRight(q); } },
   book: submitForm, progress: submitProgress,
   isbn: (el) => { const isbn = validIsbn(el.isbn.value); if (!isbn) { $('#scan-msg').textContent = 'Cet ISBN n’est pas valide. Vérifie les chiffres sous le code-barres.'; return; } stopScan?.(); stopScan = null; foundIsbn(isbn); },
   goal: (el) => {
@@ -1129,7 +1221,8 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', (e) => {
-  const { kobo: row, koboTo } = e.target.dataset;
+  const { kobo: row, koboTo, verify } = e.target.dataset;
+  if (verify && review) { const at = sheet.scrollTop; review.rows[verify].on = e.target.checked; verifySheet(); sheet.scrollTop = at; $(`[data-verify="${verify}"]`, sheet)?.focus({ preventScroll: true }); }
   if (row && fromKobo) { fromKobo.rows[row].on = e.target.checked; koboSheet(); $(`[data-kobo="${row}"]`, sheet)?.focus(); }
   if (koboTo && fromKobo) { koboAim(Number(koboTo), e.target.value); $(`[data-kobo-to="${koboTo}"]`, sheet)?.focus(); }
   if (e.target.id === 'year') { ui.year = Number(e.target.value); ui.month = null; render(); }
