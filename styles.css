@@ -50,6 +50,9 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .coverBtn { position: relative; display: block; flex: none; width: fit-content; padding: 0; text-align: left; border-radius: 8px; }
 .coverBtn .tag { position: absolute; right: 6px; bottom: 6px; display: flex; align-items: center; gap: 6px; min-width: 34px; min-height: 34px; padding: 6px; border-radius: 17px; background: rgb(0 0 0 / .72); color: #fff; font-size: .82rem; font-weight: 600; }
 .coverBtn .tag.add { padding-right: 12px; } .coverBtn .cover:not(:has(img)) .ph i { visibility: hidden; }
+.pickCovers { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; } .pickCovers:empty { display: none; }
+.pickCovers button { padding: 0; aspect-ratio: 2/3; border-radius: 8px; overflow: hidden; background: var(--raised); } .pickCovers img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.findCover { margin-top: 12px; padding-inline: 14px; font-size: .92rem; }
 .item { display: flex; gap: 14px; align-items: center; width: 100%; padding: 10px 0; text-align: left; color: inherit; text-decoration: none; }
 .item + .item { border-top: 1px solid var(--line); }
 .item > div:last-child, .grow { flex: 1; min-width: 0; }

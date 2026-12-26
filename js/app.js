@@ -7,7 +7,7 @@ import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favou
 import { drawWall } from './mur.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
-import { search, byIsbn, byTome, seriesName, discover, details, seriesOf, tomesOf, builtin } from './api.js';
+import { search, findCovers, byIsbn, byTome, seriesName, discover, details, seriesOf, tomesOf, builtin } from './api.js';
 import { corrections, untangle, changes } from './verif.js';
 import { isbn10, isbn13 } from './bnf.js';
 import { startScan } from './scan.js';
@@ -619,7 +619,7 @@ function verifySheet() {
       <div>${rows.map((r, i) => { const b = get(r.id); return h`<div class="koboRow"><label><input type="checkbox" data-verify="${i}" ${r.on ? 'checked' : ''}><span><b>${b.title}</b>
         ${changes(b, r.patch, KINDS).map((c) => h`<span class="small">${c.what} : <span class="soft" style="display:inline">${c.from}</span> → ${c.to}</span>`)}</span></label></div>`; })}</div>` : ''}
     ${missed ? h`<p class="small">${n2(missed, 'livre n’a pas pu être vérifié', 'livres n’ont pas pu être vérifiés')} en entier : un catalogue n’a pas répondu. Relance la vérification plus tard.</p>` : ''}
-    ${left.length ? h`<p class="small soft">Sans couverture, à photographier depuis leur fiche : ${left.map(label).join(' ; ')}.</p>` : ''}
+    ${left.length ? h`<p class="small soft">Sans couverture, à chercher ou à photographier depuis leur fiche : ${left.map(label).join(' ; ')}.</p>` : ''}
     ${rows.length ? h`<button class="btn main wide" data-act="verify-apply" ${n ? '' : 'disabled'}>${n ? `Corriger ${n2(n, 'fiche')}` : 'Corriger'}</button>` : ''}
     <button class="btn quiet wide" data-act="close">Fermer</button></div>`);
 }
@@ -643,7 +643,8 @@ function book(id) {
   return h`<section class="hero sheetHero" ${tinted(b)}><div class="head"><button class="btn quiet" data-act="back" aria-label="Retour">${icon('back')}</button><button class="btn quiet" data-act="edit" data-v="${id}">Modifier</button></div>
     <div class="who">${coverButton(b, 'big')}<div>${b.series && b.title && b.title !== label(b) ? h`<p>${inSeries ? label(b) : b.series}</p>` : ''}
       <h1>${b.title || label(b)}</h1><p>${b.authors.join(', ')}</p>
-      <p class="small">${[KINDS[b.kind], b.pages && `${b.pages} pages`].filter(Boolean).join(', ')}</p></div></div></section>
+      <p class="small">${[KINDS[b.kind], b.pages && `${b.pages} pages`].filter(Boolean).join(', ')}</p>
+      ${!hasCover(b) && h`<button class="btn findCover" data-act="cover-find">Chercher une couverture</button>`}</div></div></section>
     <section><h2>Statut</h2><div class="chips">${Object.entries(STATUSES).map(([k, t]) => chip('status', k, t, b.status === k))}</div>
       ${dates.map((d) => h`<p class="small soft" style="margin-top:10px">${d}</p>`)}</section>
     ${b.status === 'encours' && h`<section><div class="head"><h2>Progression</h2><span class="num soft">${progressText(b)}</span></div>
@@ -984,11 +985,51 @@ function coverSheet() {
   const b = coverTarget(); if (!b) return;
   endCamera(); sheet.dataset.kind = 'cover';
   openSheet(h`<div class="stack"><h2>Couverture</h2>
-    <button class="btn main wide" data-act="cover-camera">${icon('photo')}Prendre une photo</button>
+    <button class="btn main wide" data-act="cover-find">Chercher une couverture</button>
+    <button class="btn wide" data-act="cover-camera">${icon('photo')}Prendre une photo</button>
     <button class="btn wide" data-act="cover-file">Choisir une image</button>
     ${hasCover(b) ? h`<button class="btn quiet wide" data-act="cover-none">Retirer la couverture</button>` : h`<p class="small soft">Sans image, l’appli dessine une couverture avec le titre.</p>`}
     <button class="btn quiet wide" data-act="close">Fermer</button></div>`);
 }
+/** Les couvertures des autres éditions : un toucher suffit pour en prendre une. */
+let choices = [];
+function coverFind() {
+  const b = coverTarget(); if (!b) return;
+  if (!navigator.onLine) { toast('Pas de réseau : réessaie avec une connexion.'); return; }
+  endCamera(); sheet.dataset.kind = 'covers';
+  openSheet(h`<div class="stack"><h2>Chercher une couverture</h2><p class="small soft" id="covers-msg" role="status"></p>
+    <div id="covers-fr" class="pickCovers"></div><h3 id="covers-more" hidden>Autres langues</h3><div id="covers-other" class="pickCovers"></div>
+    <form id="covers" class="row" style="flex-wrap:nowrap"><input type="search" name="q" placeholder="Autre titre, auteur ou ISBN" aria-label="Autre titre, auteur ou ISBN" enterkeyhint="search" autocomplete="off"><button class="btn">Chercher</button></form>
+    <button class="btn quiet wide" data-act="cover">Retour</button></div>`);
+  sheet.scrollTop = 0; findCoversFor(b, '');
+}
+async function findCoversFor(b, q) {
+  const list = choices = []; const live = () => choices === list && sheet.open && sheet.dataset.kind === 'covers';
+  const boxes = { true: $('#covers-fr'), false: $('#covers-other') }; Object.values(boxes).forEach((el) => { el.innerHTML = ''; }); $('#covers-more').hidden = true;
+  const msg = $('#covers-msg'); const say = (text) => { if (live()) msg.textContent = text; };
+  const left = () => sheet.querySelectorAll('.pickCovers button').length;
+  if (!q && !b.title && !b.series) { say('Donne un titre ou un ISBN pour lancer la recherche.'); return; }
+  say('Recherche en cours…');
+  // Les nouvelles s'ajoutent à la fin : rien ne bouge sous le doigt.
+  const add = (news) => {
+    if (!live()) return;
+    for (const o of news) {
+      boxes[!!o.french].insertAdjacentHTML('beforeend', h`<button type="button" data-act="cover-pick" data-v="${list.push(o) - 1}" aria-label="Choisir : ${o.title}"><img src="${o.cover}" alt=""></button>`);
+      if (!o.french) $('#covers-more').hidden = false;
+    }
+  };
+  let failed = 0;
+  try { failed = await findCovers(b, q, add); } catch { say('Les catalogues ne répondent pas. Réessaie dans un moment, ou prends le livre en photo.'); return; }
+  const late = failed ? ' Un catalogue n’a pas répondu : réessaie plus tard pour en voir plus.' : '';
+  say((left() ? 'Touche la bonne couverture.' : 'Aucune couverture trouvée. Essaie un autre titre, ou prends le livre en photo.') + late);
+}
+/** Retire de la grille une image absente ou vide. */
+function dropCover(e) {
+  const el = e.target.closest?.('.pickCovers button'); if (!el || (e.type === 'load' && e.target.naturalWidth >= 10)) return;
+  el.remove(); if (!$('#covers-other')?.children.length) { const more = $('#covers-more'); if (more) more.hidden = true; }
+  const msg = $('#covers-msg'); if (msg?.textContent.startsWith('Touche') && !$('.pickCovers button', sheet)) msg.textContent = 'Aucune couverture trouvée. Essaie un autre titre, ou prends le livre en photo.';
+}
+document.addEventListener('error', dropCover, true); document.addEventListener('load', dropCover, true);
 async function coverCamera() {
   endCamera();
   openSheet(h`<div class="stack"><h2>Prendre une photo</h2><div class="frame"><video playsinline muted></video></div>
@@ -1205,7 +1246,7 @@ const ACTIONS = {
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
   progress: progressSheet, finish, series: seriesSheet,
   kobo: koboStart, 'kobo-read': () => koboRead(), 'kobo-choose': () => koboRead(true), 'kobo-file': koboFile, 'kobo-apply': koboApply,
-  cover: coverSheet, 'cover-camera': coverCamera, 'cover-file': coverFile, 'cover-none': () => setCover(''),
+  cover: coverSheet, 'cover-find': coverFind, 'cover-pick': (v) => setCover(choices[v].cover), 'cover-camera': coverCamera, 'cover-file': coverFile, 'cover-none': () => setCover(''),
   'cover-snap': () => { const pic = snapshot($('video', sheet)); endCamera(); adjustCover(pic); },
   'cover-use': () => setCover(newPhoto(cut())),
   status: (v) => { const { id } = route(); if (v === get(id).status) return; if (v === 'lu') finish(id); else { setStatus(id, v); render(); } },
@@ -1260,6 +1301,7 @@ document.addEventListener('click', (e) => {
 });
 const FORMS = {
   search: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); runSearch(q); } },
+  covers: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); findCoversFor(coverTarget(), q); } },
   right: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); findRight(q); } },
   book: submitForm, progress: submitProgress,
   isbn: (el) => { const isbn = validIsbn(el.isbn.value); if (!isbn) { $('#scan-msg').textContent = 'Cet ISBN n’est pas valide. Vérifie les chiffres sous le code-barres.'; return; } stopScan?.(); stopScan = null; foundIsbn(isbn); },
@@ -1308,6 +1350,8 @@ async function learnElsewhere(url) {
   const b = state.books.find((x) => x.cover === url);
   if (!b || learned(url) || helped.has(url) || !navigator.onLine || Date.now() - (found.noTint?.[url] || 0) < 7 * DAY) return false;
   helped.add(url);
+  // L'appli Android sait lire l'image elle-même : c'est la seule façon d'avoir la couleur de cette édition précise.
+  const own = await native.fetchImage(url); if (own && await learn(url, own, false)) return true;
   if (b.isbn && await learn(url, `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false`)) return true;
   try {
     const twin = await details(b);
