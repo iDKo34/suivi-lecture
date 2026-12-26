@@ -23,4 +23,12 @@ if (bridge?.fetchImage) globalThis.lectureImage = (url, data) => { waiting.get(u
 export const fetchImage = (url) => (bridge?.fetchImage ? new Promise((ok) => {
   waiting.set(url, ok); setTimeout(() => { if (waiting.delete(url)) ok(''); }, 25000); bridge.fetchImage(url);
 }) : Promise.resolve(''));
+/** Le rappel de lecture : à partir de la version 1.6, l'appli Android envoie elle-même la notification. */
+export const reminds = !!bridge?.setReminder;
+export const setReminder = ({ time, days }) => { if (reminds) bridge.setReminder(time, JSON.stringify(days)); };
+/** « off », « on », ou « blocked » quand Android refuse les notifications. */
+export const reminderState = () => bridge.reminderState();
+export const enableReminder = (on) => bridge.enableReminder(on);
+export const tryReminder = () => bridge.tryReminder();
+export const notificationSettings = () => bridge.notificationSettings();
 export const pinWidget = () => bridge.pinWidget();

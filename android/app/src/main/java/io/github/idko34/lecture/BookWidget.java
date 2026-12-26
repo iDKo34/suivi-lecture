@@ -84,7 +84,7 @@ public class BookWidget extends AppWidgetProvider {
         return v;
     }
 
-    private static PendingIntent open(Context c, String path) {
+    static PendingIntent open(Context c, String path) {
         Intent i = new Intent(c, MainActivity.class).setData(Uri.fromParts("lecture", path, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }

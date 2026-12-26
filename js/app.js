@@ -78,6 +78,7 @@ function toast(text, undo) {
 /** Donne au widget les livres en cours, avec les couleurs de leur couverture. */
 function publishShelf() {
   if (!native.isNative) return;
+  native.setReminder(state.reminder);
   native.publish(widgetBooks(state.books).map((w) => {
     const b = get(w.id); const t = tint(b.cover, tintName(b));
     if (isPhoto(b.cover)) native.sharePhoto(b.cover, photoSrc(b.cover));
@@ -876,13 +877,23 @@ view.addEventListener('touchend', (e) => {
 
 // ---------- Réglages ----------
 const WEEK = [[1, 'Lun'], [2, 'Mar'], [3, 'Mer'], [4, 'Jeu'], [5, 'Ven'], [6, 'Sam'], [0, 'Dim']];
+/** Une vraie notification dans l'appli Android récente ; ailleurs, l'agenda. */
+function reminderBlock() {
+  const r = state.reminder; const on = native.reminds && native.reminderState();
+  const when = h`<div class="chips top">${WEEK.map(([d, t]) => chip('day', d, t, r.days.includes(d)))}</div>
+      <label class="f top" style="width:140px">Heure<input type="time" id="time" value="${r.time}"></label>`;
+  if (!native.reminds) {
+    return h`<p class="soft small">Le rappel passe par ton agenda, qui sonne même quand l’appli est fermée. Rien n’y est ajouté sans ton accord.</p>${when}
+      <div class="row top"><button class="btn" data-act="cal-google">Google Agenda</button><button class="btn" data-act="cal-ics">Autre agenda</button></div>
+      ${native.isNative && h`<p class="soft small top">La nouvelle version de l’appli envoie elle-même une notification, sans agenda. Tes livres restent en place.</p><button class="btn top" data-act="app-update">Télécharger la mise à jour</button>`}`;
+  }
+  if (on === 'off') return h`<p class="soft small">Une notification avec ton livre en cours, même quand l’appli est fermée. Touche-la pour ouvrir le livre.</p>${when}<button class="btn main top" data-act="remind-on">Activer les notifications</button>`;
+  if (on === 'blocked') return h`<p class="soft small">Android bloque les notifications de Lecture. Autorise-les pour recevoir le rappel.</p>${when}<div class="row top"><button class="btn main" data-act="remind-settings">Ouvrir les réglages Android</button><button class="btn" data-act="remind-off">Désactiver</button></div>`;
+  return h`<p class="soft small">${r.days.length ? 'Notifications activées. Touche celle que tu reçois pour ouvrir ton livre.' : 'Choisis au moins un jour pour recevoir le rappel.'}</p>${when}<div class="row top"><button class="btn" data-act="remind-try">Voir un exemple</button><button class="btn" data-act="remind-off">Désactiver</button></div>`;
+}
 function settings() {
-  const r = state.reminder;
   return h`<h1>Réglages</h1>
-    <section><h2>Rappel de lecture</h2><p class="soft small">Le rappel passe par ton agenda, qui sonne même quand l’appli est fermée. Rien n’y est ajouté sans ton accord.</p>
-      <div class="chips top">${WEEK.map(([d, t]) => chip('day', d, t, r.days.includes(d)))}</div>
-      <label class="f top" style="width:140px">Heure<input type="time" id="time" value="${r.time}"></label>
-      <div class="row top"><button class="btn" data-act="cal-google">Google Agenda</button><button class="btn" data-act="cal-ics">Autre agenda</button></div></section>
+    <section><h2>Rappel de lecture</h2>${reminderBlock()}</section>
     ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
     <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button></section>
     ${state.books.length ? h`<section><h2>Vérifier mes livres</h2><p class="soft small">Compare tes fiches aux catalogues : titres, séries, auteurs, pages et couvertures. Tu choisis ensuite quoi corriger.</p><button class="btn top" data-act="verify">Vérifier mes livres</button></section>` : ''}
@@ -1236,6 +1247,8 @@ const ACTIONS = {
     toast(`${label(b)} est supprimé.`, () => { state.books.splice(i, 0, b); commit(); render(); });
   },
   day: (v) => { const d = Number(v); const r = state.reminder; r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d]; commit(); render(); },
+  'remind-on': () => { if (dayOk()) { native.enableReminder(true); render(); } }, 'remind-off': () => { native.enableReminder(false); render(); },
+  'remind-try': () => native.tryReminder(), 'remind-settings': () => native.notificationSettings(),
   'cal-google': () => { if (dayOk()) native.openUrl(reminder(state.reminder).google); },
   'cal-ics': () => { if (dayOk()) download('rappel-lecture.ics', reminder(state.reminder).ics, 'text/calendar'); },
 };
@@ -1363,7 +1376,7 @@ addEventListener('hashchange', () => {
 // Une autre fenêtre de l'appli a enregistré : on reprend sa version pour ne pas l'écraser.
 addEventListener('storage', (e) => { if (e.key === 'lecture:v1' && e.newValue) { try { Object.assign(state, emptyState(), readBackup(e.newValue)); render(); } catch { /* ignoré */ } } });
 // Appelées par l'appli Android : retour au premier plan, et bouton Retour.
-window.lectureResume = () => { if (syncWidget() && !sheet.open && route().name !== 'fiche') render(); };
+window.lectureResume = () => { const { name } = route(); if ((syncWidget() || name === 'reglages') && !sheet.open && name !== 'fiche') render(); }; // Réglages montre l'autorisation de notifier
 window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } if (tale?.step) { storyTo(tale.step - 1); return true; } return false; };
 prunePhotos();
 syncWidget();
