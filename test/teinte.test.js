@@ -31,3 +31,9 @@ test('couleurs en hexadécimal pour le widget', () => {
   assert.equal(hex('hsl(210 50% 40%)'), '#336699');
   assert.equal(hex('hsl(220 0% 0%)'), '#000000');
 });
+test('un petit motif vif donne sa couleur à une couverture noire ou pâle', () => {
+  const mix = (back, spot, share) => Uint8ClampedArray.from(Array.from({ length: 1000 }, (_, i) => [...(i < share * 1000 ? spot : back), 255]).flat());
+  const gold = dominant(mix([14, 13, 14], [190, 150, 60], 0.02)); assert.ok(gold.h > 30 && gold.h < 55 && gold.s > 0.5);
+  const blue = dominant(mix([225, 205, 170], [30, 70, 140], 0.25)); assert.ok(blue.h > 200 && blue.h < 230);
+  assert.ok(dominant(mix([14, 13, 14], [230, 230, 228], 0.2)).s < 0.1, 'le noir et blanc reste gris');
+});
