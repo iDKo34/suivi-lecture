@@ -612,7 +612,9 @@ function dressPage(name = route().name, id = route().id) {
 }
 /** Cherche les couleurs manquantes, puis repeint sans redessiner la page : une saisie en cours est gardée. */
 async function learnTints() {
-  const urls = [...new Set([...document.querySelectorAll('[data-tint]')].map((el) => el.dataset.tint).filter(Boolean))];
+  const shown = [...document.querySelectorAll('[data-tint]')].map((el) => el.dataset.tint);
+  const onWidget = native.isNative ? widgetBooks(state.books).map((b) => b.cover) : []; // même si l'écran ne les montre pas
+  const urls = [...new Set([...shown, ...onWidget])].filter(Boolean);
   let news = false;
   await Promise.all(urls.map(async (url) => {
     if (!await learn(url)) return;

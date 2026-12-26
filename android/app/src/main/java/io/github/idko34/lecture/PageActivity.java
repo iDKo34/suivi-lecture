@@ -1,6 +1,8 @@
 package io.github.idko34.lecture;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -13,9 +15,16 @@ public class PageActivity extends Activity {
         Shelf.Book b = Shelf.find(this, id);
         if (b == null) { finish(); return; }
         setContentView(R.layout.page);
+        Drawable card = getDrawable(R.drawable.card).mutate();
+        card.setTint(b.deep);
+        getWindow().setBackgroundDrawable(card);
+        TextView ok = findViewById(R.id.save);
+        ok.setBackgroundTintList(ColorStateList.valueOf(b.light));
+        ok.setTextColor(b.on);
         ((TextView) findViewById(R.id.title)).setText(b.title);
         ((TextView) findViewById(R.id.hint)).setText(b.pct ? "Pourcentage lu" : b.total > 0 ? "Page atteinte, sur " + b.total : "Page atteinte");
         EditText value = findViewById(R.id.value);
+        value.setBackgroundTintList(ColorStateList.valueOf(b.light));
         if (b.value > 0) value.setText(String.valueOf(b.value));
         value.requestFocus();
         Runnable save = () -> {
@@ -28,7 +37,7 @@ public class PageActivity extends Activity {
             finish();
         };
         value.setOnEditorActionListener((v, a, e) -> { save.run(); return true; });
-        findViewById(R.id.save).setOnClickListener(v -> save.run());
+        ok.setOnClickListener(v -> save.run());
         findViewById(R.id.cancel).setOnClickListener(v -> finish());
     }
 }

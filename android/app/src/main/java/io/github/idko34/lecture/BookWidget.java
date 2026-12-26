@@ -6,8 +6,14 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -23,16 +29,36 @@ public class BookWidget extends AppWidgetProvider {
         Shelf.Book b = Shelf.current(c);
         boolean any = b != null;
         v.setViewVisibility(R.id.cover, any ? View.VISIBLE : View.GONE);
+        v.setViewVisibility(R.id.top, any ? View.VISIBLE : View.GONE);
+        v.setViewVisibility(R.id.hint, any ? View.GONE : View.VISIBLE);
         v.setViewVisibility(R.id.bar, any && b.total > 0 ? View.VISIBLE : View.GONE);
         v.setViewVisibility(R.id.buttons, any ? View.VISIBLE : View.GONE);
         v.setViewVisibility(R.id.next, any && b.count > 1 ? View.VISIBLE : View.GONE);
         v.setTextViewText(R.id.title, any ? b.title : c.getString(R.string.widget_empty));
-        v.setTextViewText(R.id.detail, any ? b.detail() : c.getString(R.string.widget_empty_hint));
-        v.setOnClickPendingIntent(R.id.open, open(c, any ? "livre/" + b.id : ""));
+        PendingIntent open = open(c, any ? "livre/" + b.id : "");
+        v.setOnClickPendingIntent(R.id.open, open);
+        v.setOnClickPendingIntent(R.id.cover, open);
+        int back = any ? b.deep : c.getColor(R.color.card);
+        v.setInt(R.id.card, "setColorFilter", back);
+        if (Build.VERSION.SDK_INT >= 31) v.setColorStateList(android.R.id.background, "setBackgroundTintList", ColorStateList.valueOf(back));
         if (!any) return v;
 
+        if (Build.VERSION.SDK_INT >= 31) {
+            v.setColorStateList(R.id.bar, "setProgressTintList", ColorStateList.valueOf(b.light));
+            for (int id : new int[]{R.id.ten, R.id.finish}) {
+                v.setColorStateList(id, "setBackgroundTintList", ColorStateList.valueOf(b.light));
+                v.setTextColor(id, b.on);
+            }
+        } else { // ni teinte ni coins rognés avant Android 12 : la couverture reste à l'intérieur de la carte
+            int p = Math.round(10 * c.getResources().getDisplayMetrics().density);
+            v.setViewPadding(R.id.cover, p, p, 0, p);
+        }
         Bitmap cover = Covers.cached(c, b.cover);
-        if (cover != null) v.setImageViewBitmap(R.id.cover, cover); else v.setImageViewResource(R.id.cover, R.drawable.cover_empty);
+        v.setImageViewBitmap(R.id.cover, cover != null ? cover : Covers.drawn(b.title, b.light, b.on));
+        SpannableString big = new SpannableString(b.big() + b.small());
+        big.setSpan(new RelativeSizeSpan(0.3f), b.big().length(), big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        big.setSpan(new ForegroundColorSpan(c.getColor(R.color.soft)), b.big().length(), big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        v.setTextViewText(R.id.page, big);
         v.setProgressBar(R.id.bar, 100, b.percent(), false);
         String unit = b.pct ? "\u00a0%" : "";
         v.setTextViewText(R.id.one, "+1" + unit);

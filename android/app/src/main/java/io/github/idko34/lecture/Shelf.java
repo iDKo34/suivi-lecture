@@ -2,6 +2,7 @@ package io.github.idko34.lecture;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -19,13 +20,12 @@ final class Shelf {
         boolean pct;
         int value, total;
         int count; // nombre de livres en cours
+        int deep, light, on; // couleurs de la couverture, choisies par la page web
 
         int percent() { return total > 0 ? Math.min(100, Math.round(value * 100f / total)) : 0; }
         boolean done() { return total > 0 && value >= total; }
-        String detail() {
-            if (pct) return value + "\u00a0%";
-            return total > 0 ? "Page " + value + " sur " + total + ", " + percent() + "\u00a0%" : "Page " + value;
-        }
+        String big() { return pct ? value + "\u00a0%" : String.valueOf(value); }
+        String small() { return pct ? "" : total > 0 ? " sur " + total : value > 1 ? " pages" : " page"; }
     }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("shelf", Context.MODE_PRIVATE); }
@@ -52,20 +52,20 @@ final class Shelf {
     static Book current(Context c) {
         JSONArray all = array(c, "books");
         if (all.length() == 0) return null;
-        return read(all, Math.max(0, indexOf(all, prefs(c).getString("shown", ""))));
+        return read(c, all, Math.max(0, indexOf(all, prefs(c).getString("shown", ""))));
     }
 
     static Book find(Context c, String id) {
         JSONArray all = array(c, "books");
         int i = indexOf(all, id);
-        return i < 0 ? null : read(all, i);
+        return i < 0 ? null : read(c, all, i);
     }
 
     static void showNext(Context c) {
         JSONArray all = array(c, "books");
         if (all.length() == 0) return;
         int i = (Math.max(0, indexOf(all, prefs(c).getString("shown", ""))) + 1) % all.length();
-        prefs(c).edit().putString("shown", read(all, i).id).commit();
+        prefs(c).edit().putString("shown", read(c, all, i).id).commit();
     }
 
     static void add(Context c, String id, int delta) {
@@ -80,7 +80,7 @@ final class Shelf {
             JSONArray all = array(c, "books");
             int i = indexOf(all, id);
             if (i < 0) return;
-            Book b = read(all, i);
+            Book b = read(c, all, i);
             int v = Math.max(0, b.total > 0 ? Math.min(b.total, value) : value);
             try {
                 all.getJSONObject(i).put(b.pct ? "pct" : "page", v);
@@ -103,7 +103,11 @@ final class Shelf {
         return -1;
     }
 
-    private static Book read(JSONArray all, int i) {
+    private static int color(JSONObject o, String key, int fallback) {
+        try { return Color.parseColor(o.optString(key)); } catch (IllegalArgumentException | StringIndexOutOfBoundsException e) { return fallback; }
+    }
+
+    private static Book read(Context c, JSONArray all, int i) {
         JSONObject o = all.optJSONObject(i);
         if (o == null) o = new JSONObject();
         Book b = new Book();
@@ -114,6 +118,9 @@ final class Shelf {
         b.value = o.optInt(b.pct ? "pct" : "page");
         b.total = b.pct ? 100 : o.optInt("pages");
         b.count = all.length();
+        b.deep = color(o, "deep", c.getColor(R.color.card));
+        b.light = color(o, "light", c.getColor(R.color.accent));
+        b.on = color(o, "on", c.getColor(R.color.on_accent));
         return b;
     }
 
