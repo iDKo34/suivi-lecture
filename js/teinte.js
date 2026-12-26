@@ -50,13 +50,17 @@ const byName = (name) => { const [h, s] = HUES[[...name].reduce((t, c) => (t * 3
 export const tint = (url, name) => shades((url && known[url]) || byName(name));
 
 /** Lit la couleur d'une couverture une seule fois. Sans réseau ou sans permission du site, la couleur du nom reste. */
-export async function learn(url) {
-  if (!url || known[url] || asked.has(url) || !navigator.onLine) return false;
+export async function learn(url, src = url) {
+  const local = src.startsWith('data:'); // image gardée sur le téléphone : ni réseau ni permission
+  if (!src || known[url] || asked.has(url) || (!local && !navigator.onLine)) return false;
   asked.add(url);
   try {
-    const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
-    if (!res.ok) return false;
-    const img = await createImageBitmap(await res.blob());
+    let img;
+    if (local) { img = new Image(); img.src = src; await img.decode(); } else {
+      const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+      if (!res.ok) return false;
+      img = await createImageBitmap(await res.blob());
+    }
     if (img.width < 10) return false; // image vide renvoyée quand la couverture n'existe pas
     const c = document.createElement('canvas'); c.width = 32; c.height = 48;
     const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, 32, 48);

@@ -32,6 +32,7 @@ public class BookWidget extends AppWidgetProvider {
         v.setViewVisibility(R.id.top, any ? View.VISIBLE : View.GONE);
         v.setViewVisibility(R.id.hint, any ? View.GONE : View.VISIBLE);
         v.setViewVisibility(R.id.bar, any && b.total > 0 ? View.VISIBLE : View.GONE);
+        v.setViewVisibility(R.id.percent, any && !b.pct && b.total > 0 ? View.VISIBLE : View.GONE); // en pourcentage, il est déjà en grand
         v.setViewVisibility(R.id.buttons, any ? View.VISIBLE : View.GONE);
         v.setViewVisibility(R.id.next, any && b.count > 1 ? View.VISIBLE : View.GONE);
         v.setTextViewText(R.id.title, any ? b.title : c.getString(R.string.widget_empty));
@@ -59,6 +60,8 @@ public class BookWidget extends AppWidgetProvider {
         big.setSpan(new RelativeSizeSpan(0.3f), b.big().length(), big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         big.setSpan(new ForegroundColorSpan(c.getColor(R.color.soft)), b.big().length(), big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         v.setTextViewText(R.id.page, big);
+        v.setTextViewText(R.id.percent, b.percent() + "\u00a0%");
+        v.setTextColor(R.id.percent, b.light);
         v.setProgressBar(R.id.bar, 100, b.percent(), false);
         String unit = b.pct ? "\u00a0%" : "";
         v.setTextViewText(R.id.one, "+1" + unit);

@@ -406,6 +406,10 @@ const num = (v, max = 100000) => {
 };
 const date = (v) => num(v, 1e14);
 
+// Une couverture est une adresse https, ou la référence d'une image gardée à part (js/photo.js).
+export const isPhoto = (v) => typeof v === 'string' && /^photo:[\w-]{1,60}$/.test(v);
+export const validPhoto = (v) => typeof v === 'string' && v.length < 400000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
+
 /** Remet une fiche d'où qu'elle vienne (formulaire, catalogue, fichier importé) dans la forme attendue. */
 export function cleanBook(raw, now = Date.now()) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -428,7 +432,7 @@ export function cleanBook(raw, now = Date.now()) {
     format: r.format === 'epub' ? 'epub' : 'papier',
     owned: r.owned !== false,
     isbn: validIsbn(r.isbn) || '',
-    cover: /^https:\/\//i.test(str(r.cover, 1000)) ? str(r.cover, 1000) : '',
+    cover: isPhoto(r.cover) || /^https:\/\//i.test(str(r.cover, 1000)) ? str(r.cover, 1000) : '',
     addedAt: date(r.addedAt) || now, startedAt: date(r.startedAt), finishedAt: date(r.finishedAt),
     updatedAt: date(r.updatedAt) || now,
   };
@@ -457,4 +461,9 @@ export function readBackup(text) {
   try { data = JSON.parse(text); } catch { throw new Error('Ce fichier n’est pas une sauvegarde lisible.'); }
   if (!data || !Array.isArray(data.books)) throw new Error('Ce fichier ne contient pas de livres.');
   return cleanState(data);
+}
+/** Les images jointes à une sauvegarde déjà lue par `readBackup`, limitées à celles de ses livres. */
+export function backupPhotos(text, books) {
+  const all = JSON.parse(text).photos || {};
+  return Object.fromEntries(books.map((b) => b.cover).filter((c) => isPhoto(c) && Object.hasOwn(all, c) && validPhoto(all[c])).map((c) => [c, all[c]]));
 }

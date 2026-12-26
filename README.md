@@ -18,6 +18,7 @@ Aucune étape de construction.
 | `js/api.js` | Recherche Open Library et Google Books |
 | `js/scan.js` | Lecture du code-barres |
 | `js/teinte.js` | Couleur dominante des couvertures, appliquée aux écrans |
+| `js/photo.js` | Couvertures photographiées ou choisies : cadrage, stockage à part, sauvegarde |
 | `js/app.js` | Écrans et actions |
 | `sw.js` | Fonctionnement hors ligne ; ajouter ici tout nouveau fichier |
 
