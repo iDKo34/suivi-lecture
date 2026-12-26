@@ -107,6 +107,34 @@ public class WidgetTest {
         in.runOnMainSync(a::finish);
     }
 
+    /** L'image du bilan : dans la galerie, puis proposée au partage, et une couverture Google rendue lisible. */
+    @Test public void imageDuBilan() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        js(a, "const t = document.createElement('canvas'); t.width = 108; t.height = 192; t.getContext('2d').fillRect(0, 0, 50, 50);"
+                + " window.mur = t.toDataURL('image/jpeg').split(',')[1]; LectureNative.sendImage('../lecture-2026.jpg', mur, false); 0");
+        String[] want = {android.provider.MediaStore.Images.Media.DISPLAY_NAME, android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.provider.MediaStore.Images.Media.SIZE};
+        try (android.database.Cursor q = c.getContentResolver().query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, want, null, null, null)) {
+            assertTrue("l'image est dans la galerie", q != null && q.moveToLast());
+            assertTrue(q.getString(0), q.getString(0).contains("lecture-2026"));
+            assertEquals("Pictures/Lecture/", q.getString(1));
+            assertTrue("elle n'est pas vide", q.getLong(2) > 300);
+        }
+        js(a, "window.recues = {}; window.lectureImage = (u, d) => { recues[u] = d; };"
+                + " LectureNative.fetchImage('https://covers.openlibrary.org/b/id/8739161-M.jpg'); LectureNative.fetchImage('https://openlibrary.org/rien.jpg'); 0");
+        until(a, "Object.keys(recues).length === 2");
+        assertEquals("true", js(a, "recues['https://covers.openlibrary.org/b/id/8739161-M.jpg'].startsWith('data:image/jpeg;base64,/9j/')"));
+        assertEquals("\"\"", js(a, "recues['https://openlibrary.org/rien.jpg']"));
+        js(a, "LectureNative.sendImage('lecture-2026.jpg', mur, true); 0");
+        Thread.sleep(5000);
+        shot("10-partage");
+        Uri lent = Uri.parse("content://" + c.getPackageName() + ".images/lecture-2026.jpg");
+        try (java.io.InputStream s = c.getContentResolver().openInputStream(lent)) { assertEquals(0xFF, s.read()); }
+        assertTrue("le choix de l'appli s'affiche", !c.getPackageName().equals(d.getCurrentPackageName()));
+        d.pressBack();
+        in.runOnMainSync(a::finish);
+    }
+
     @Test public void widgetEtAppliRestentAccordes() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");

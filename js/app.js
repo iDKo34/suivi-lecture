@@ -1,8 +1,9 @@
 import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes,
-  recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay,
+  recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
 } from './logic.js';
-import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress } from './bilan.js';
+import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress, reviewYear, undated, yearReview } from './bilan.js';
+import { drawWall } from './mur.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
 import { search, byIsbn, discover, details, seriesOf, tomesOf, builtin } from './api.js';
@@ -25,7 +26,7 @@ const h = (parts, ...vals) => new Html(parts.reduce((out, p, i) => out + p + (i 
 const ICONS = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', books: 'M5 4h4v16H5zM9 6h4v14H9zM14 6.5l3.6-1 3.4 14-3.6 1z', plus: 'M12 5v14M5 12h14',
   stats: 'M5 20v-7M12 20V5M19 20v-11', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', scan: 'M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M16.500 9v6',
-  back: 'M15 5l-7 7 7 7', photo: 'M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM15.200 13a3.200 3.200 0 1 1-6.400 0a3.200 3.200 0 1 1 6.400 0',
+  back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', photo: 'M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM15.200 13a3.200 3.200 0 1 1-6.400 0a3.200 3.200 0 1 1 6.400 0',
 };
 const icon = (n) => h`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const n2 = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
@@ -529,16 +530,17 @@ const big = (n) => Math.round(n).toLocaleString('fr-FR');
 const viewSwitch = () => h`<div class="views" role="group" aria-label="Statistiques">${Object.entries(SVIEWS).map(([k, t]) => h`<button type="button" data-act="sview" data-v="${k}" aria-pressed="${ui.sview === k}">${t}</button>`)}</div>`;
 const statsHead = (picker = '') => h`<div class="head"><h1>Mes stats</h1>${picker}</div>${viewSwitch()}`;
 const picker = (id, options, value) => h`<select id="${id}" class="pickYear" aria-label="Période">${options.map(([v, t]) => h`<option value="${v}" ${String(v) === String(value) ? h`selected` : ''}>${t}</option>`)}</select>`;
-const finishYears = () => [...new Set([new Date().getFullYear(), ...state.books.filter((b) => b.status === 'lu' && b.finishedAt).map((b) => new Date(b.finishedAt).getFullYear())])].sort((a, b) => b - a);
+const finishYears = () => [...new Set([new Date().getFullYear(), ...state.books.filter((b) => b.status === 'lu' && yearRead(b)).map(yearRead)])].sort((a, b) => b - a);
 const swatch = (kind) => h`<i class="sw k-${kind}"></i>`;
 const statsPage = () => ({ profil: profileView, gouts: tasteView, rythme: rhythmView, pile: pileView })[ui.sview]();
 
 function profileView() {
   const p = portrait(state.books);
+  const top = reviewBlock();
   if (!p) return h`${statsHead()}<p class="empty">Ton profil lecteur apparaîtra dès ton premier livre lu.</p>${allProfiles(null, true)}`;
   const says = { series: (v) => `${v} sur ${n2(p.count, 'livre')} dans une série`, pages: (v) => `${v} pages en moyenne`, note: (v) => `${dec(v)} sur 5 en moyenne` };
   const missing = ENOUGH - p.count; const [a, b, c] = p.faces;
-  return h`<section class="hero profile" ${tinted(a)}>${viewSwitch()}
+  return h`${top}<section class="hero profile ${top ? 'under' : ''}" ${tinted(a)}>${viewSwitch()}
       <div class="fan" aria-hidden="true">${[b, a, c].map((x) => x && h`<span class="${x === a ? 'mid' : x === b ? 'left' : 'right'}">${cover(x, 'mid')}</span>`)}</div>
       <p class="kick">${p.early ? 'Premier aperçu' : 'Ton profil lecteur'}</p><h1>${p.name}</h1><p class="trend">${p.early ? 'pour l’instant' : `tendance ${KIND_WORD[p.kind]}`}</p>
       <p class="say">${p.genre ? `${n2(p.inGenre, 'livre')} sur ${p.count} en ${p.genre.toLowerCase()}, ` : `${n2(p.count, 'livre lu', 'livres lus')}, dont `}${p.inKind} en ${KIND_WORD[p.kind]}.</p>
@@ -576,12 +578,13 @@ function tasteView() {
 
 function rhythmView() {
   const r = rhythm(state.books, ui.year); const goal = state.goals[ui.year]; const m = ui.month;
-  const byPages = r.pages > 0; const val = (x) => (byPages ? x.pages : x.books.length); const max = Math.max(1, ...r.months.map(val));
+  const byPages = r.months.some((x) => x.pages); const val = (x) => (byPages ? x.pages : x.books.length); const max = Math.max(1, ...r.months.map(val));
   const says = (x) => (byPages ? `${big(x.pages)} pages` : n2(x.books.length, 'livre'));
   return h`${statsHead(picker('year', finishYears().map((y) => [y, y]), ui.year))}
     <div class="figs"><div><b>${r.count}</b><span class="small soft">${r.count > 1 ? 'livres' : 'livre'}${goal ? ` sur ${goal}` : ''}</span></div><div><b>${big(r.pages)}</b><span class="small soft">pages</span></div>
       ${r.perDay ? h`<div><b>${big(r.perDay)}</b><span class="small soft">pages par jour</span></div>` : ''}</div>
-    ${r.count ? h`<section><h2>${byPages ? 'Pages' : 'Livres'} par mois</h2>
+    ${r.count && ui.year <= (reviewYear() ?? new Date().getFullYear() - 1) ? h`<a class="btn top" href="#/bilan/${ui.year}">Voir mon bilan ${ui.year}</a>` : ''}
+    ${r.count && !r.months.some((x) => x.books.length) ? h`<p class="soft top">Ces livres n’ont pas de date de fin : ils comptent dans l’année, pas dans un mois.</p>` : r.count ? h`<section><h2>${byPages ? 'Pages' : 'Livres'} par mois</h2>
       <div class="months">${r.months.map((x, i) => h`<button type="button" data-act="month" data-v="${i}" aria-pressed="${m === i}" aria-label="${MONTHS[i]} : ${says(x)}">
         <span class="plot">${val(x) > 0 && (m == null ? val(x) === max : m === i) ? h`<span class="num">${big(val(x))}</span>` : ''}${val(x) > 0 && h`<i class="${m == null ? (val(x) === max ? '' : 'dim') : m === i ? '' : 'dim'}" style="height:${(val(x) / max) * 82}%"></i>`}</span><span>${MONTHS[i][0].toUpperCase()}</span></button>`)}</div>
       <p class="small soft" style="margin-top:8px" aria-live="polite">${m == null ? `Touche un mois pour voir ses livres.${byPages ? ' Les pages comptent le mois où le livre est fini.' : ''}` : `${MONTHS[m][0].toUpperCase()}${MONTHS[m].slice(1)} : ${r.months[m].books.length ? r.months[m].books.map(label).join(' ; ') : 'aucun livre fini'}.`}</p></section>` : h`<p class="empty">Aucun livre fini en ${ui.year} pour l’instant.</p>`}
@@ -617,6 +620,125 @@ function pileView() {
       ${s.open.map((x) => h`<a class="item" href="#/livre/${x.book.id}">${cover(x.book, 'thumb')}<div><div class="head" style="margin:0"><h3>${x.name}</h3><span class="small num">${x.total ? `${x.done} sur ${x.total}` : x.done ? n2(x.done, 'lu') : ''}</span></div>
         ${x.total ? h`<div class="tomes" aria-hidden="true">${x.total <= 24 ? Array.from({ length: x.total }, (_, i) => h`<i class="${i < x.done ? 'on' : ''}"></i>`) : h`<span class="bar"><i style="width:${(x.done / x.total) * 100}%"></i></span>`}</div>` : ''}<p class="small soft">${then(x)}</p></div></a>`)}</section>` : ''}`;
 }
+
+// ---------- Bilan de l'année ----------
+const APK = 'https://idko34.github.io/suivi-lecture/lecture.apk';
+/** En décembre et en janvier, en haut du profil : le bilan, et la question pour les livres lus sans date. */
+function reviewBlock() {
+  const year = reviewYear(); const r = year && yearReview(state.books, year); const ask = year ? undated(state.books) : [];
+  if (!r && !ask.length) return '';
+  const star = r && (r.loved[0] || r.books.at(-1));
+  return h`<h1>Mes stats</h1>
+    ${r && h`<div class="yearCard" ${tinted(star)}><div><h2>Ton bilan ${year}</h2><p>${n2(r.count, 'livre')}, ${r.loved.length > 1 ? 'tes coups de cœur' : r.loved.length ? 'ton coup de cœur' : 'tes pages'} et ton profil en une image.</p>
+      <a class="btn main" href="#/bilan/${year}">Voir mon bilan</a></div>${cover(star, 'mid')}</div>`}
+    ${ask.length ? h`<section class="ask"><h2>Lus en ${year} ?</h2><p class="small soft">${ask.length > 1 ? 'Ces livres n’ont' : 'Ce livre n’a'} pas de date de fin. Ta réponse suffit pour ${ask.length > 1 ? 'les' : 'le'} compter dans le bilan.</p>
+      ${ask.slice(0, 3).map((b) => h`<div class="item">${cover(b, 'thumb')}<div><h3>${label(b)}</h3><p class="small soft">${b.authors[0]}</p></div>
+        <span class="yesNo"><button type="button" class="btn" data-act="read-in" data-v="${b.id}" data-yes="1" aria-label="Oui, ${label(b)} lu en ${year}">Oui</button><button type="button" class="btn" data-act="read-in" data-v="${b.id}" aria-label="Non, ${label(b)} lu une autre année">Non</button></span></div>`)}
+      ${ask.length > 1 && h`<div class="row">${ask.length > 3 && h`<span class="small soft grow">Encore ${n2(ask.length - 3, 'autre')} ensuite</span>`}<button type="button" class="btn quiet" data-act="read-none">Aucun en ${year}</button></div>`}</section>` : ''}`;
+}
+/** Note l'année de lecture de livres sans date ; 0 veut dire « une autre année ». */
+function answerYear(ids, year) {
+  const set = (value) => { state.books = state.books.map((b) => { if (!ids.includes(b.id)) return b; const { readYear, ...rest } = b; return value == null ? rest : { ...rest, readYear: value }; }); commit(); render(); };
+  const at = scrollY; set(year); scrollTo(0, at); $('[data-act="read-in"]')?.focus({ preventScroll: true });
+  toast(ids.length > 1 ? 'C’est noté.' : year ? `${label(get(ids[0]))} compte en ${year}.` : `${label(get(ids[0]))} reste hors du bilan.`, () => set(null));
+}
+
+let tale = null; // le bilan affiché : { year, step, steps, book, review, wall }
+const whoOf = (p) => `${p.name}, ${p.early ? 'pour l’instant' : `tendance ${KIND_WORD[p.kind]}`}`;
+const and = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list.at(-1)}` : list[0]);
+const shortName = (b) => b.series || b.title;
+const fanOf = (list) => { const [a, b, c] = list; return h`<div class="fan" aria-hidden="true">${[b, a, c].map((x) => x && h`<span class="${x === a ? 'mid' : x === b ? 'left' : 'right'}">${cover(x, 'mid')}</span>`)}</div>`; };
+function storySteps(r) {
+  const p = r.portrait; const star = r.loved[0]; const recent = [...r.books].reverse(); const top = r.months && Math.max(...r.months);
+  const opening = recent.find((b) => b !== star) || recent[0]; const others = recent.filter((b) => b !== opening);
+  return [
+    { book: opening, html: () => h`<p class="kick">En ${r.year}, tu as lu</p><h1 class="count">${r.count}</h1><p class="huge">${r.count > 1 ? 'livres' : 'livre'}</p>${fanOf([opening, ...others])}` },
+    r.pages && { book: r.biggest, html: () => h`<h1 class="pages">${big(r.pages)}</h1><p class="huge">${r.pages > 1 ? 'pages tournées' : 'page tournée'}</p>
+      ${r.months && h`<p class="say">Ton plus gros mois est ${MONTHS[r.topMonth]}, avec ${big(top)} pages.</p>
+        <div class="yearBars" aria-hidden="true">${r.months.map((v, i) => h`<span><i class="${i === r.topMonth ? 'on' : ''}" style="height:${(v / top) * 100}%"></i><b>${MONTHS[i][0].toUpperCase()}</b></span>`)}</div>`}
+      <div class="alsoLoved">${cover(r.biggest, 'thumb')}<span><span class="small">Ton plus gros livre</span><b>${label(r.biggest)}, ${big(r.biggest.pages)} pages</b></span></div>
+      ${r.unpaged ? h`<p class="small">Sans compter ${n2(r.unpaged, 'livre')} au nombre de pages inconnu.</p>` : ''}` },
+    star && { book: star, mid: true, html: () => h`<p class="kick">Ton coup de cœur</p>${cover(star, 'big')}<h1>${label(star)}</h1>${starsOf(star.rating)}
+      ${r.loved.length > 1 && h`<div class="alsoLoved">${r.loved.slice(1).map((b) => cover(b, 'thumb'))}<span><span class="small">Tu as aussi adoré</span><b>${and(r.loved.slice(1).map(shortName))}</b></span></div>`}` },
+    { book: p.faces[0], mid: true, html: () => h`${fanOf(p.faces)}<p class="kick">Cette année, tu étais</p><h1 class="who">${p.name}</h1><p class="trend">${p.early ? 'pour l’instant' : `tendance ${KIND_WORD[p.kind]}`}</p>
+      <p class="say">${p.count === 1 ? 'Avec un seul livre, c’est un premier indice' : p.genre ? `${n2(p.inGenre, 'livre')} sur ${p.count} en ${p.genre.toLowerCase()}` : `${n2(p.inKind, 'livre')} sur ${p.count} en ${KIND_WORD[p.kind]}`}${p.count > 1 && p.habits[0].value ? `, et ${p.habits[0].value} dans une série` : ''}.</p>` },
+    { book: null, html: () => h`<div class="wallShot" id="wall">${wallShot()}</div>` },
+  ].filter(Boolean);
+}
+function story(year) {
+  const review = yearReview(state.books, year);
+  if (!review) { tale = null; return h`<div class="row"><button class="btn quiet" style="margin-left:-10px" data-act="back" aria-label="Retour">${icon('back')}</button><h1>Bilan ${year || ''}</h1></div><p class="empty">Aucun livre compté cette année-là.</p>`; }
+  const step = tale?.year === year ? tale.step : 0; const steps = storySteps(review);
+  tale = { year, review, steps, step: Math.min(step, steps.length - 1), wall: tale?.year === year ? tale.wall : null };
+  if (!tale.wall) { toastEl.textContent = ''; paintWall(tale); }
+  const at = steps[tale.step]; const end = tale.step === steps.length - 1; tale.book = at.book;
+  return h`<div class="story ${at.mid ? 'centred' : ''} ${end ? 'end' : ''}" ${at.book ? tinted(at.book) : ''}>
+    <div class="progress" role="img" aria-label="Écran ${tale.step + 1} sur ${steps.length}">${steps.map((_, i) => h`<i class="${i <= tale.step ? 'on' : ''}"></i>`)}</div>
+    <button type="button" class="closeStory" data-act="story" data-v="close" aria-label="Fermer le bilan">${icon('close')}</button>
+    <div class="storyBody">${at.html()}</div>
+    ${end ? h`<div class="storyFoot" id="wall-actions">${wallActions()}</div>` : h`<div class="storyFoot steps2">${tale.step ? h`<button type="button" class="btn" data-act="story" data-v="-1">Retour</button>` : h`<span></span>`}<button type="button" class="btn next" data-act="story" data-v="1">Suite</button></div>`}</div>`;
+}
+function storyTo(step) {
+  if (!tale || step < 0 || step >= tale.steps.length) return;
+  tale.step = step; render(); $('.storyFoot .next, .storyFoot .btn', view)?.focus({ preventScroll: true });
+}
+const leaveStory = () => { if (history.length > 1) history.back(); else go('stats'); };
+
+const wallShot = () => { const w = tale?.wall; return w?.url ? h`<img src="${w.url}" alt="Ton année ${tale.year} : ${tale.review.books.map(label).join(', ')}">` : h`<p class="soft">${w?.failed ? 'L’image n’a pas pu être créée.' : 'Création de l’image…'}</p>`; };
+function wallActions() {
+  const w = tale.wall; const again = h`<button type="button" class="btn quiet wide" data-act="story-again">Revoir depuis le début</button>`;
+  if (native.isNative && !native.sendsImage) return h`<p class="small soft">Pour partager ou enregistrer l’image, installe la nouvelle version de l’appli. Tes livres restent en place.</p><button type="button" class="btn main wide" data-act="app-update">Télécharger la mise à jour</button>${again}`;
+  const off = w?.file ? '' : h`disabled`; const share = native.isNative || !!(w?.file && navigator.canShare?.({ files: [w.file] }));
+  return h`${w?.missing ? h`<p class="small soft">${w.missing > 1 ? `${w.missing} couvertures n’ont pas pu être chargées : leur titre les remplace.` : 'Une couverture n’a pas pu être chargée : son titre la remplace.'}</p>` : ''}
+    <div class="${share ? 'pair' : ''}">${share && h`<button type="button" class="btn main wide" data-act="wall-share" ${off}>Partager</button>`}<button type="button" class="btn wide ${share ? '' : 'main'}" data-act="wall-save" ${off}>Enregistrer</button></div>${again}`;
+}
+/** Une image que la page a le droit de recopier, ou null : photo du téléphone, Open Library, ou Google par l'appli Android. */
+async function readablePicture(b) {
+  const open = async (src) => { const i = new Image(); i.src = src; await i.decode(); return i.width < 10 ? null : i; };
+  const online = async (url) => {
+    const res = await fetch(url, { mode: 'cors', credentials: 'omit', signal: AbortSignal.timeout(20000) });
+    const bmp = res.ok ? await createImageBitmap(await res.blob()) : null; return bmp && bmp.width >= 10 ? bmp : null;
+  };
+  if (!b.cover) return null;
+  if (isPhoto(b.cover)) return photoSrc(b.cover) ? open(photoSrc(b.cover)) : null;
+  if (!unreadable(b.cover)) {
+    try { const got = await online(b.cover.replace(/(covers\.openlibrary\.org.*)-M\.jpg$/, '$1-L.jpg')); if (got) return got; } catch { /* l'appli Android peut encore y arriver */ }
+  }
+  const data = await native.fetchImage(b.cover);
+  if (data) return open(data);
+  return unreadable(b.cover) && b.isbn ? online(`https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg?default=false`) : null;
+}
+/** Prépare l'image dès l'ouverture : un partage doit suivre le toucher sans attendre. */
+async function paintWall(t) {
+  const w = t.wall = {}; const { review: r } = t;
+  const texts = { count: n2(r.count, 'livre'), pages: r.pages ? `${big(r.pages)} ${r.pages > 1 ? 'pages' : 'page'}` : '', who: whoOf(r.portrait),
+    loved: r.loved.length ? `${r.loved.length > 1 ? 'Coups' : 'Coup'} de cœur : ${and(r.loved.map(shortName))}` : '' };
+  try {
+    const { canvas, missing } = await drawWall(r, texts, readablePicture, (b) => tint(b.cover, tintName(b)).spine);
+    const blob = await new Promise((ok, ko) => { canvas.toBlob((x) => (x ? ok(x) : ko(new Error('image'))), 'image/jpeg', 0.93); });
+    Object.assign(w, { missing, file: new File([blob], `lecture-${r.year}.jpg`, { type: 'image/jpeg' }), url: URL.createObjectURL(blob) });
+  } catch { w.failed = true; }
+  if (tale?.wall !== w) { if (w.url) URL.revokeObjectURL(w.url); return; }
+  if ($('#wall')) { $('#wall').innerHTML = put(wallShot()); $('#wall-actions').innerHTML = put(wallActions()); }
+}
+async function sendWall(share) {
+  const file = tale?.wall?.file; if (!file) return;
+  if (native.isNative) {
+    const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(file); });
+    native.sendImage(file.name, data.slice(data.indexOf(',') + 1), share); return;
+  }
+  if (share) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') toast('Le partage n’a pas marché. Enregistre l’image, puis envoie-la.'); } return; }
+  const a = document.createElement('a'); a.href = tale.wall.url; a.download = file.name; document.body.append(a); a.click(); a.remove(); toast('Image enregistrée dans tes téléchargements.');
+}
+// Glisser le doigt passe d'un écran à l'autre.
+let storySwipe = null;
+view.addEventListener('touchstart', (e) => { storySwipe = tale && e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+view.addEventListener('touchend', (e) => {
+  if (!storySwipe || !tale) return;
+  const dx = e.changedTouches[0].clientX - storySwipe[0]; const dy = e.changedTouches[0].clientY - storySwipe[1]; storySwipe = null;
+  if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return;
+  e.preventDefault(); storyTo(tale.step - Math.sign(dx));
+});
 
 // ---------- Réglages ----------
 const WEEK = [[1, 'Lun'], [2, 'Mar'], [3, 'Mer'], [4, 'Jeu'], [5, 'Ven'], [6, 'Sam'], [0, 'Dim']];
@@ -928,6 +1050,9 @@ const ACTIONS = {
   by: (v) => { ui.by = v; ui.all = false; render(); }, 'all-rows': () => { ui.all = !ui.all; render(); },
   cal: (v) => { ui.cal = Math.min(0, ui.cal + Number(v)); render(); },
   'read-day': (v) => { if (state.days.includes(v)) state.days = state.days.filter((d) => d !== v); else state.days.push(v); commit(); render(); },
+  'read-in': (v, el) => answerYear([v], el.dataset.yes ? reviewYear() : 0), 'read-none': () => answerYear(undated(state.books).map((b) => b.id), 0),
+  story: (v) => { if (v === 'close') leaveStory(); else storyTo(tale.step + Number(v)); }, 'story-again': () => storyTo(0),
+  'wall-share': () => sendWall(true), 'wall-save': () => sendWall(false), 'app-update': () => native.openUrl(APK),
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
   progress: progressSheet, finish, series: seriesSheet,
   kobo: koboStart, 'kobo-read': () => koboRead(), 'kobo-choose': () => koboRead(true), 'kobo-file': koboFile, 'kobo-apply': koboApply,
@@ -1016,10 +1141,10 @@ document.addEventListener('change', (e) => {
 /** Les boutons prennent la couleur du livre affiché, sinon celle du livre en cours. */
 function dressPage(name = route().name, id = route().id) {
   const reading = state.books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  const b = (name === 'livre' && get(id)) || (name === '' && $('.filHero', view) && thread[threadAt()].book) || reading;
+  const b = (name === 'bilan' && tale?.book) || (name === 'livre' && get(id)) || (name === '' && $('.filHero', view) && thread[threadAt()].book) || reading;
   const t = b && tint(b.cover, tintName(b)); const root = document.documentElement.style;
   if (t) { root.setProperty('--accent', t.light); root.setProperty('--on-accent', t.on); } else { root.removeProperty('--accent'); root.removeProperty('--on-accent'); }
-  $('meta[name=theme-color]').content = t && $('.hero', view) ? t.deep : '#111113';
+  $('meta[name=theme-color]').content = t && $('.hero, .story:not(.end)', view) ? t.deep : '#111113';
   learnTints();
 }
 /** Couleur d'une couverture de Google : lue sur l'image d'Open Library du même livre, si elle existe. */
@@ -1076,10 +1201,11 @@ function render() {
   if (name === 'fiche' && !ui.draft) { if (id && get(id)) ui.draft = { ...get(id) }; else { location.replace('#/ajouter'); return; } }
   const shown = name === 'livre' && get(id);
   const news = shown?.series && shown.volume != null && loadSeries(shown);
-  const pages = { '': home, livres: library, ajouter: add, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id) };
+  const pages = { '': home, livres: library, ajouter: add, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id), bilan: () => story(Number(id)) };
   view.innerHTML = (pages[name] || home)();
   const tab = { livre: 'livres', fiche: 'ajouter' }[name] ?? name;
   $('#tabs').innerHTML = put(TABS.map(([p, i, t]) => h`<a href="#/${p}" ${tab === p ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`));
+  $('#tabs').hidden = name === 'bilan'; if (name !== 'bilan') tale = null;
   dressPage(name, id);
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
   if (name === '') { refreshFound(); dressPicks(); }
@@ -1096,7 +1222,7 @@ addEventListener('hashchange', () => {
 addEventListener('storage', (e) => { if (e.key === 'lecture:v1' && e.newValue) { try { Object.assign(state, emptyState(), readBackup(e.newValue)); render(); } catch { /* ignoré */ } } });
 // Appelées par l'appli Android : retour au premier plan, et bouton Retour.
 window.lectureResume = () => { if (syncWidget() && !sheet.open && route().name !== 'fiche') render(); };
-window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } return false; };
+window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } if (tale?.step) { storyTo(tale.step - 1); return true; } return false; };
 prunePhotos();
 syncWidget();
 render();
