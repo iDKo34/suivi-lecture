@@ -142,8 +142,10 @@ public class MainActivity extends Activity {
         @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
             if (picking != null) picking.onReceiveValue(null);
             picking = cb;
-            // Tous les fichiers : beaucoup de téléphones ne reconnaissent pas le type des .json.
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), FILE);
+            // Pour une sauvegarde, tous les fichiers : beaucoup de téléphones ne reconnaissent pas le type des .json.
+            String[] types = p.getAcceptTypes();
+            boolean image = types != null && types.length == 1 && "image/*".equals(types[0]);
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*"), FILE);
             return true;
         }
     }
@@ -180,6 +182,8 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < a.length(); i++) Covers.fetch(MainActivity.this, a.getJSONObject(i).optString("cover"));
             } catch (JSONException ignored) { }
         }
+        @JavascriptInterface public boolean hasPhoto(String key) { return Covers.has(MainActivity.this, key); }
+        @JavascriptInterface public void keepPhoto(String key, String data) { Covers.keep(MainActivity.this, key, data); }
         @JavascriptInterface public String takePending() { return Shelf.takePending(MainActivity.this); }
         @JavascriptInterface public void openUrl(String url) { runOnUiThread(() -> browse(Uri.parse(url))); }
         @JavascriptInterface public void saveFile(String name, String text, String type) {
