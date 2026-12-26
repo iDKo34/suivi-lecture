@@ -35,9 +35,34 @@ test('la suite de la série : connue, inconnue, terminée, en cours', () => {
   assert.equal(s([t(1, 'lu'), t(2, 'alire')]).known, true);
   assert.equal(s([t(1, 'lu')]).known, false);
   assert.equal(s([t(18, 'lu')], { monster: 18 }), null);
-  assert.equal(s([t(1, 'lu'), t(2, 'encours')]), null);
+  assert.equal(s([t(1, 'lu'), t(2, 'encours')]).item.volume, 3);
   assert.equal(s([t(1, 'lu'), t(2, 'abandonne')]), null);
   assert.equal(s([t(1, 'alire')]), null);
+});
+test('la liste du catalogue donne le titre du tome suivant et arrête une série finie', () => {
+  const hp = (v, status) => mk({ series: 'Harry Potter', volume: v, status });
+  const lists = { 'harry potter': { closed: true, tomes: [1, 2].map((volume) => ({ volume, title: `Titre ${volume}`, cover: '' })) } };
+  const next = (books, l = lists) => L.nextInSeries(L.seriesMap(books).get('harry potter'), {}, l);
+  assert.equal(next([hp(1, 'encours')]).item.title, 'Titre 2');
+  assert.equal(next([hp(2, 'lu')]), null);
+  assert.equal(next([hp(2, 'lu')], {}).item.volume, 3);
+});
+test('la suite directe passe en premier : lecture en cours, puis dernière série finie', () => {
+  const day = 86400000;
+  const books = [
+    mk({ series: 'Dune', volume: 1, status: 'encours' }),
+    mk({ series: 'Monster', volume: 1, kind: 'manga', status: 'lu', rating: 5, finishedAt: NOW - day }),
+    mk({ series: 'Saga', volume: 1, kind: 'comic', status: 'lu', rating: 3, finishedAt: NOW }),
+    mk({ title: 'Pile', genres: ['Fantasy'] }),
+  ];
+  const first = (b) => L.recommend({ books: b, catalog: CATALOG }, opts)[0];
+  assert.equal(L.label(first(books).item), 'Dune, tome 2'); assert.match(first(books).reason, /lecture en cours/);
+  assert.equal(L.label(first(books.slice(1)).item), 'Saga, tome 2', 'la plus récente avant la mieux notée');
+});
+test('série de cent tomes : seuls les voisins sont montrés', () => {
+  const tomes = Array.from({ length: 100 }, (_, i) => ({ volume: i + 1 }));
+  const v = L.missingTomes([mk({ series: 'One Piece', volume: 50 })], { tomes }).map((t) => t.volume);
+  assert.equal(v[0], 47); assert.equal(v.at(-1), 60); assert.ok(!v.includes(50));
 });
 test('trois choix de sources différentes, chacun avec sa raison', () => {
   const books = [

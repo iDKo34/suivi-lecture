@@ -31,7 +31,7 @@ export function parseTitle(raw) {
     .replace(/\b(tome) ([IVX]+)\b/i, (all, t, r) => (ROMAN[r.toUpperCase()] ? `${t} ${ROMAN[r.toUpperCase()]}` : all))
     .replace(/^(\D+) 0(\d)$/, '$1, tome $2')
     .replace(/^(.+) \((\d{1,3})\)$/, '$1, tome $2');
-  const m = text.match(/^(.+?)[\s,:(\[–—-]+(?:tome|vol(?:ume)?\.?|t\.?|n°|#)\s*(\d{1,3})(?!\d)\)?\]?(.*)$/i);
+  const m = text.match(/^(.+?)[\s,:(\[–—-]+(?:tome|livre|vol(?:ume)?\.?|t\.?|n°|#)\s*(\d{1,3})(?!\d)\)?\]?(.*)$/i);
   if (!m) return { title: text, series: '', volume: null };
   const series = m[1].replace(/[\s,:(–—-]+(?:tome)?[\s,:(–—-]*$/i, '');
   const rest = m[3].replace(/^[\s,:.)\]–—-]+/, '').replace(/^\(.*\)$/, '').trim();
@@ -193,34 +193,51 @@ export function seriesMap(books) {
   return map;
 }
 
-/** Le tome à lire après le dernier tome lu, ou null si la série est finie, en pause ou abandonnée. */
-export function nextInSeries(series, totals = {}) {
+/**
+ * Le tome à lire après le dernier tome lu ou en cours, ou null si la série est finie ou abandonnée.
+ * `lists` : les tomes connus des catalogues, par série ({ closed, tomes }).
+ */
+export function nextInSeries(series, totals = {}, lists = {}) {
   const { books } = series;
-  const read = books.filter((b) => b.status === 'lu');
-  if (!read.length || books.some((b) => b.status === 'encours')) return null;
+  const read = books.filter((b) => b.status === 'lu' || b.status === 'encours');
+  if (!read.length) return null;
   const last = read[read.length - 1];
   if (books.some((b) => b.status === 'abandonne' && b.volume >= last.volume)) return null;
   const volume = Math.floor(last.volume) + 1;
   const owned = books.find((b) => b.volume > last.volume && b.volume <= volume);
   if (owned) return { item: owned, last, known: true };
   if (totals[series.key] && volume > totals[series.key]) return null;
+  const list = lists[series.key];
+  // Une liste complète qui s'arrête là : pas de tome 8 imaginaire à Harry Potter.
+  if (!totals[series.key] && list?.closed && !list.tomes.some((t) => t.volume > last.volume)) return null;
+  return { known: false, last, item: tomeItem(series.name, volume, last, list) };
+}
+
+/** Un tome pas encore dans l'appli, décrit par le catalogue et par un tome voisin. */
+export function tomeItem(name, volume, near, list) {
+  const t = list?.tomes.find((o) => o.volume === volume) || {};
   return {
-    known: false,
-    last,
-    item: {
-      title: `${series.name}, tome ${volume}`, series: series.name, volume, authors: last.authors || [],
-      kind: last.kind, genres: last.genres || [], format: last.format, owned: false, cover: '',
-    },
+    title: t.title || `${name}, tome ${volume}`, series: name, volume, authors: near.authors || [],
+    kind: near.kind, genres: near.genres || [], format: near.format, owned: false,
+    cover: t.cover || '', pages: t.pages || null, isbn: t.isbn || '',
   };
+}
+
+/** Les tomes d'une série absents de l'appli, sans noyer les tiens dans une série de cent tomes. */
+export function missingTomes(books, list) {
+  const mine = books.map((b) => b.volume);
+  const all = (list?.tomes || []).filter((t) => !mine.includes(t.volume));
+  if (all.length <= 20 || !mine.length) return all.slice(0, 20);
+  return all.filter((t) => t.volume >= Math.min(...mine) - 3 && t.volume <= Math.max(...mine) + 10);
 }
 
 // ---------- Recommandations ----------
 
 /**
- * Trois choix au plus : une suite, un livre de la pile, une découverte, puis les meilleurs restants.
- * `after` : livre qu'on vient de finir ; sa suite passe alors en premier.
+ * Trois choix au plus : d'abord la suite directe de ta lecture en cours ou de la dernière finie, puis un livre de la pile, une découverte, puis les meilleurs restants.
+ * `after` : livre qu'on vient de finir ; sa suite passe alors avant toute autre.
  */
-export function recommend({ books, totals = {}, dismissed = {}, catalog = [] }, { after = null, now = Date.now(), count = 3 } = {}) {
+export function recommend({ books, totals = {}, dismissed = {}, catalog = [], lists = {} }, { after = null, now = Date.now(), count = 3 } = {}) {
   const profile = taste(books);
   const hidden = (item) => (dismissed[bookKey(item)] || 0) > now;
   const series = seriesMap(books);
@@ -228,18 +245,22 @@ export function recommend({ books, totals = {}, dismissed = {}, catalog = [] }, 
   const nextIds = new Set();
 
   for (const s of series.values()) {
-    const n = nextInSeries(s, totals);
+    const n = nextInSeries(s, totals, lists);
     if (!n) continue;
     if (n.known) nextIds.add(n.item.id);
     const isAfter = after && norm(after.series) === s.key;
     if (hidden(n.item)) continue;
     const lastOpinion = opinion(n.last);
     if (lastOpinion < 0) continue; // tome mal noté : on n'insiste pas
+    const reading = s.books.filter((b) => b.status === 'encours');
+    const named = n.item.title && norm(n.item.title) !== norm(label(n.item)) ? `«\u00a0${n.item.title}\u00a0», la` : 'La';
     const rated = n.last.rating ? ` après le tome ${n.last.volume}, noté ${stars(n.last.rating)}` : ` après le tome ${n.last.volume}`;
     pool.push({
-      source: 'suite', item: n.item, known: n.known, first: isAfter,
+      source: 'suite', item: n.item, known: n.known,
+      turn: isAfter ? 2 : reading.length ? 1 : 0,
+      at: Math.max(...(reading.length ? reading.map((b) => b.updatedAt) : s.books.filter((b) => b.status === 'lu').map((b) => b.finishedAt || 0))),
       score: 1 + lastOpinion + affinity(n.item, profile).score * 0.5 + (n.known && n.item.owned ? 0.6 : 0),
-      reason: `La suite de ta série${rated}.${n.known && n.item.owned ? ' Tu l’as déjà.' : ''}`,
+      reason: `${named} suite de ${n.last.status === 'encours' ? 'ta lecture en cours' : `ta série${rated}`}.${n.known && n.item.owned ? ' Tu l’as déjà.' : ''}`,
     });
   }
 
@@ -282,8 +303,8 @@ export function recommend({ books, totals = {}, dismissed = {}, catalog = [] }, 
     if (usedSeries.has(sk)) return;
     usedSeries.add(sk); picked.push(c);
   };
-  take(pool.find((c) => c.first));
-  for (const source of ['suite', 'pile', 'decouverte']) {
+  take(pool.filter((c) => c.source === 'suite').sort((x, y) => y.turn - x.turn || y.at - x.at || y.score - x.score)[0]);
+  for (const source of ['pile', 'decouverte']) {
     if (!picked.some((p) => p.source === source)) take(pool.find((c) => c.source === source));
   }
   pool.forEach(take);
