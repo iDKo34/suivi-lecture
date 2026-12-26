@@ -8,11 +8,11 @@ const SUBJECTS = {
 };
 const KIND_SUBJECT = { manga: 'manga', bd: 'comics', comic: 'comics' };
 
-async function getJson(url) {
+async function getJson(url, options = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 10000);
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
+    const res = await fetch(url, { ...options, signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally { clearTimeout(timer); }
@@ -67,9 +67,12 @@ async function openLibrary(q, extra = {}) {
   docs.forEach(authorNames); // premier passage : choisit une transcription commune
   return docs.map(fromOpenLibrary);
 }
-async function google(q, key, extra = {}) {
-  const params = new URLSearchParams({ q, maxResults: '20', printType: 'books', country: 'FR', ...extra, ...(key ? { key } : {}) });
-  const data = await getJson(`https://www.googleapis.com/books/v1/volumes?${params}`);
+// Clé publique par nature : Google ne l'accepte que pour Books et depuis l'adresse de l'appli.
+const GOOGLE_KEY = '';
+async function google(q, extra = {}) {
+  const params = new URLSearchParams({ q, maxResults: '20', printType: 'books', country: 'FR', ...extra, ...(GOOGLE_KEY ? { key: GOOGLE_KEY } : {}) });
+  // Google vérifie l'adresse complète de la page, que la règle générale du site réduit au domaine.
+  const data = await getJson(`https://www.googleapis.com/books/v1/volumes?${params}`, { referrerPolicy: 'no-referrer-when-downgrade' });
   return (data.items || []).map(fromGoogle);
 }
 
@@ -90,12 +93,12 @@ async function both(a, b) {
 // Les caractères spéciaux de la recherche avancée feraient échouer la requête.
 const plain = (q) => q.replace(/[":()[\]{}^~*?\\/+!&|-]/g, ' ').replace(/\s+/g, ' ').trim();
 
-export const search = (q, key) => both(google(plain(q), key, { langRestrict: 'fr' }), openLibrary(plain(q)));
+export const search = (q) => both(google(plain(q), { langRestrict: 'fr' }), openLibrary(plain(q)));
 
-export async function byIsbn(raw, key) {
+export async function byIsbn(raw) {
   const isbn = validIsbn(raw);
   if (!isbn) return null;
-  const found = await both(google(`isbn:${isbn}`, key), openLibrary(`isbn:${isbn}`, { limit: '1' }));
+  const found = await both(google(`isbn:${isbn}`), openLibrary(`isbn:${isbn}`, { limit: '1' }));
   return found[0] ? { ...found[0], isbn } : null;
 }
 

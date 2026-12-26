@@ -284,7 +284,7 @@ async function runSearch(q) {
   try {
     const isbn = validIsbn(q);
     if (isbn) { await lookup(isbn); return; }
-    const res = await search(q, prefs.gbKey);
+    const res = await search(q);
     if (ui.searching !== q) return;
     ui.results = res;
   } catch {
@@ -298,7 +298,7 @@ async function lookup(isbn) {
   const mine = state.books.find((b) => b.isbn === isbn);
   if (mine) { ui.results = null; toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${mine.id}`); return; }
   let book = null; let failed = false;
-  try { book = await byIsbn(isbn, prefs.gbKey); } catch { failed = true; }
+  try { book = await byIsbn(isbn); } catch { failed = true; }
   ui.results = null;
   openForm(book || { title: '', isbn });
   if (!book) toast(failed ? 'Catalogues injoignables : complète la fiche.' : 'Livre absent des catalogues : complète la fiche.');
@@ -404,8 +404,6 @@ function settings() {
     ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
     <section><h2>Sauvegarde</h2><p class="soft small">Tes livres sont seulement sur ce téléphone. ${state.lastExport ? `Dernière sauvegarde le ${fdate(state.lastExport)}.` : 'Aucune sauvegarde pour l’instant.'}</p>
       <div class="row top"><button class="btn main" data-act="export">Enregistrer une sauvegarde</button><button class="btn" data-act="import">Reprendre une sauvegarde</button></div></section>
-    <section><h2>Recherche de livres</h2><p class="soft small">Open Library marche sans rien régler. Une clé Google Books, gratuite, complète les BD et mangas en français. Elle reste sur ce téléphone et n’est pas dans la sauvegarde.</p>
-      <form id="key" class="stack top"><label class="f">Clé Google Books, facultative<input name="key" type="password" value="${prefs.gbKey}" autocomplete="off"></label><button class="btn" style="justify-self:start">Enregistrer la clé</button></form></section>
     ${Object.keys(state.dismissed).length ? h`<section><h2>Conseils écartés</h2><p class="soft small">Un livre écarté revient au bout de 30 jours.</p><button class="btn top" data-act="undismiss">Tout proposer à nouveau</button></section>` : ''}
     <section><p class="small soft">${n2(state.books.length, 'livre')} sur ce téléphone. Infos des livres : Open Library et Google Books.</p></section>`;
 }
@@ -587,7 +585,6 @@ const FORMS = {
     commit(); render(); toast(n ? `Objectif : ${n2(n, 'livre')} en ${ui.year}.` : 'Objectif retiré.');
   },
   total: (el) => { const n = Number(el.total.value); if (Number.isInteger(n) && n > 0) state.totals[el.dataset.key] = n; else delete state.totals[el.dataset.key]; commit(); closeSheet(); },
-  key: (el) => { prefs.gbKey = el.key.value.trim(); savePrefs(); toast(prefs.gbKey ? 'Clé enregistrée.' : 'Clé retirée.'); },
 };
 document.addEventListener('submit', (e) => { e.preventDefault(); FORMS[e.target.id]?.(e.target); });
 document.addEventListener('input', (e) => {
