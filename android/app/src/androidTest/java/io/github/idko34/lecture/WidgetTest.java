@@ -57,10 +57,14 @@ public class WidgetTest {
     @Test public void googleBooksAccepteLaCle() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative");
-        js(a, "{ const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o); if (String(u).includes('googleapis.com')) window.essaiGoogle = r.status + ' ' + String(u).includes('key='); return r; }; "
-                + "import('/suivi-lecture/js/api.js').then((m) => m.search('Lanfeust de Troy')); 0 }");
-        until(a, "!!window.essaiGoogle");
-        assertEquals("\"200 true\"", js(a, "window.essaiGoogle"));
+        js(a, "window.essai = []; window.vraiFetch = window.fetch; window.fetch = (u, o) => { const p = window.vraiFetch(u, o);"
+                + " if (String(u).includes('googleapis.com')) p.then((r) => essai.push(r.status + (String(u).includes('key=') ? ' avec clé' : ' sans clé')), (e) => essai.push(String(e))); return p; };"
+                + " location.hash = '#/ajouter'; 0");
+        until(a, "!!document.querySelector('#search')");
+        js(a, "document.querySelector('#search').q.value = 'Lanfeust de Troy'; document.querySelector('#search').requestSubmit(); 0");
+        until(a, "essai.length > 0 && !!document.querySelector('#results .item')");
+        shot("8-recherche");
+        assertEquals("\"200 avec clé\"", js(a, "essai[0]"));
         in.runOnMainSync(a::finish);
     }
 
@@ -75,13 +79,15 @@ public class WidgetTest {
         js(a, "location.hash='#/reglages'");
         until(a, "document.querySelector('h1').textContent === 'Réglages' && !!document.querySelector('[data-act=pin-widget]')");
         shot("1-reglages");
-        assertEquals("Dune", Shelf.current(c).title);
+        // Le site reconnaît la série quand le catalogue répond : « Dune » devient alors « Dune, tome 1 ».
+        assertTrue(Shelf.current(c).title, Shelf.current(c).title.matches("Dune(, tome 1)?"));
         assertNotEquals("la page publie la couleur du livre", c.getColor(R.color.card), Shelf.current(c).deep);
         js(a, "document.querySelector('[data-act=pin-widget]').click()");
         find(By.text(Pattern.compile("(?i)add( automatically| to home screen)?")), "ajout du widget").click();
         Thread.sleep(3000);
         d.pressHome();
         find(By.text("80 sur 120"), "progression sur le widget");
+        find(By.text("67\u00a0%"), "pourcentage à côté des pages");
         Thread.sleep(3000);
         shot("2-widget");
         find(By.text("+10"), "+10").click();
@@ -95,6 +101,7 @@ public class WidgetTest {
         for (int i = 0; i < 20 && Shelf.current(c).value != 101; i++) Thread.sleep(250);
         assertEquals("la page entrée est enregistrée", 101, Shelf.current(c).value);
         find(By.text("101 sur 120"), "page entrée");
+        find(By.text("84\u00a0%"), "pourcentage mis à jour");
 
         // La flèche passe au second livre, suivi en pourcentage.
         find(By.desc("Livre suivant"), "flèche").click();
