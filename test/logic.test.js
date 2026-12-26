@@ -13,6 +13,12 @@ test('titres de tomes', () => {
   assert.equal(L.parseTitle('Berserk T07').volume, 7);
   assert.equal(L.parseTitle('Saga Vol. 2').series, 'Saga');
   assert.equal(L.parseTitle('Blacksad (Tome 1) - Quelque part').title, 'Quelque part');
+  assert.equal(L.parseTitle("L'Assassin royal, tome IV").volume, 4);
+  assert.equal(L.parseTitle('Berserk - Tome, tome 1').series, 'Berserk');
+  assert.equal(L.parseTitle('BLACKSAD 03').volume, 3);
+  assert.equal(L.parseTitle('One Piece - Édition originale, tome 1').series, 'One Piece');
+  assert.equal(L.parseTitle('Dune - Collector').title, 'Dune');
+  assert.equal(L.parseTitle("L' Empereur-dieu de Dune").title, "L'Empereur-dieu de Dune");
   for (const t of ['1984', 'Fahrenheit 451', 'Le Tome perdu', 'Terminator 2', 'Vol de nuit']) assert.equal(L.parseTitle(t).volume, null, t);
 });
 test('ISBN', () => {

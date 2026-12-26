@@ -4,7 +4,7 @@ import {
 } from './logic.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
-import { search, byIsbn, discover } from './api.js';
+import { search, byIsbn, discover, details } from './api.js';
 import { startScan } from './scan.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -79,7 +79,21 @@ function addBook(raw) {
 const duplicate = (b, exceptId) => state.books.find((o) => o.id !== exceptId
   && ((b.isbn && o.isbn === b.isbn) || bookKey(o) === bookKey(b)));
 const catalog = () => [...found.items, ...CATALOG];
-const picks = (after) => recommend({ ...state, catalog: catalog() }, { after });
+const picks = (after) => recommend({ ...state, catalog: catalog() }, { after })
+  .map((p) => (p.known || p.item.cover ? p : { ...p, item: { ...p.item, ...found.details[bookKey(p.item)] } }));
+
+/** Va chercher la couverture des livres proposés, une seule fois par livre. */
+async function dressPicks() {
+  if (!navigator.onLine) return;
+  const todo = shownPicks.filter((p) => !p.known && !p.item.cover && !(bookKey(p.item) in found.details));
+  todo.forEach((p) => { found.details[bookKey(p.item)] = null; });
+  const got = await Promise.all(todo.map(async (p) => {
+    const k = bookKey(p.item);
+    try { found.details[k] = await details(p.item); return !!found.details[k]; } catch { delete found.details[k]; return false; }
+  }));
+  if (todo.length) saveFound();
+  if (got.some(Boolean) && (sheet.open ? sheet.dataset.kind === 'next' : route().name === '')) repaintPicks();
+}
 
 let finding = false;
 async function refreshFound() {
@@ -376,7 +390,7 @@ function afterFinish(id) {
   const b = get(id); sheet.dataset.kind = 'next';
   const list = picks(b);
   openSheet(h`<div class="stack"><h2>Et maintenant ?</h2>${list.length ? pickCards(list) : h`<p class="soft">Ta pile est vide. Ajoute un livre pour avoir des idées.</p>`}<button class="btn quiet wide" data-act="close">Plus tard</button></div>`);
-  sheet.scrollTop = 0;
+  sheet.scrollTop = 0; dressPicks();
 }
 
 async function scanSheet() {
@@ -529,7 +543,7 @@ function render() {
   const tab = { livre: 'livres', fiche: 'ajouter' }[name] ?? name;
   $('#tabs').innerHTML = put(TABS.map(([p, i, t]) => h`<a href="#/${p}" ${tab === p ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`));
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
-  if (name === '') refreshFound();
+  if (name === '') { refreshFound(); dressPicks(); }
 }
 addEventListener('hashchange', () => { if (sheet.open) closeSheet(); if (route().name !== 'fiche') ui.draft = null; render(); });
 // Une autre fenêtre de l'appli a enregistré : on reprend sa version pour ne pas l'écraser.

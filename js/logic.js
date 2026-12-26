@@ -23,12 +23,17 @@ export const label = (b) => {
 };
 
 /** « One Piece, tome 3 : L'orage » → { series, volume, title } */
+const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
 export function parseTitle(raw) {
-  const text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  const text = String(raw ?? '').replace(/\s+/g, ' ').replace(/\b([LDldQq]u?['’]) /g, '$1').trim()
+    // « One Piece - Édition originale » et « Dune - Collector » restent One Piece et Dune.
+    .replace(/\s*[-–(]\s*(?:[ée]dition|collector|illustr[ée]|annot[ée]|int[ée]grale collector)[^,)]*\)?/i, '')
+    .replace(/\b(tome) ([IVX]+)\b/i, (all, t, r) => (ROMAN[r.toUpperCase()] ? `${t} ${ROMAN[r.toUpperCase()]}` : all))
+    .replace(/^(\D+) 0(\d)$/, '$1, tome $2');
   const m = text.match(/^(.+?)[\s,:(\[–—-]+(?:tome|vol(?:ume)?\.?|t\.?|n°|#)\s*(\d{1,3})(?!\d)\)?\]?(.*)$/i);
   if (!m) return { title: text, series: '', volume: null };
-  const series = m[1].replace(/[\s,:(–—-]+$/, '');
-  const rest = m[3].replace(/^[\s,:.)\]–—-]+/, '').trim();
+  const series = m[1].replace(/[\s,:(–—-]+(?:tome)?[\s,:(–—-]*$/i, '');
+  const rest = m[3].replace(/^[\s,:.)\]–—-]+/, '').replace(/^\(.*\)$/, '').trim();
   return { title: rest || `${series}, tome ${Number(m[2])}`, series, volume: Number(m[2]) };
 }
 
@@ -58,14 +63,17 @@ const GENRE_RULES = [
   ['Essai', /essay|essai|philosoph|biograph/i],
 ];
 export function guessGenres(subjects = []) {
-  const text = subjects.join(' | ');
-  return GENRE_RULES.filter(([, re]) => re.test(text)).map(([g]) => g).slice(0, 3);
+  // Les catalogues collent des sujets un peu partout : on garde les genres les plus cités.
+  return GENRE_RULES.map(([g, re]) => [g, subjects.filter((s) => re.test(s)).length]).filter(([, n]) => n)
+    .sort((a, b) => b[1] - a[1]).map(([g]) => g).slice(0, 2);
 }
-export function guessKind(subjects = [], extra = '') {
+export function guessKind(subjects = [], extra = '', pages = 0) {
   const text = `${subjects.join(' | ')} | ${extra}`;
   if (/manga|shonen|sh[oō]nen|shojo|seinen|gl[eé]nat manga|kana|ki-oon|pika|kurokawa/i.test(text)) return 'manga';
   if (/marvel|dc comics|urban comics|super.?hero/i.test(text)) return 'comic';
-  if (/bandes? dessin|comic|graphic novel|dargaud|dupuis|delcourt|casterman|lombard/i.test(text)) return 'bd';
+  if (/dargaud|dupuis|delcourt|lombard|gl[eé]nat|bamboo|soleil/i.test(extra)) return 'bd';
+  // Un roman adapté en BD porte aussi le sujet « comics » : la longueur départage.
+  if (/bandes? dessin|comic|graphic novel/i.test(text) && !(pages > 200)) return 'bd';
   return 'roman';
 }
 
@@ -237,7 +245,7 @@ export function recommend({ books, totals = {}, dismissed = {}, catalog = [] }, 
     if (score < -0.3) continue;
     pool.push({
       source: 'decouverte', item: c, known: false,
-      score: score + (kinds.has(c.kind) ? 0.2 : 0) - (kinds.size && !kinds.has(c.kind) ? 0.4 : 0),
+      score: score + (c.boost || 0) + (kinds.has(c.kind) ? 0.2 : 0) - (kinds.size && !kinds.has(c.kind) ? 0.4 : 0),
       reason: [whyText(why) || 'Une valeur sûre pour démarrer, tes notes affineront la suite.', c.pitch].filter(Boolean).join(' '),
     });
   }
