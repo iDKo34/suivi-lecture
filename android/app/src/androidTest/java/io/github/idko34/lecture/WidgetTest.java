@@ -79,7 +79,8 @@ public class WidgetTest {
         js(a, "location.hash='#/reglages'");
         until(a, "document.querySelector('h1').textContent === 'Réglages' && !!document.querySelector('[data-act=pin-widget]')");
         shot("1-reglages");
-        assertEquals("Dune", Shelf.current(c).title);
+        // Le site reconnaît la série quand le catalogue répond : « Dune » devient alors « Dune, tome 1 ».
+        assertTrue(Shelf.current(c).title, Shelf.current(c).title.matches("Dune(, tome 1)?"));
         assertNotEquals("la page publie la couleur du livre", c.getColor(R.color.card), Shelf.current(c).deep);
         js(a, "document.querySelector('[data-act=pin-widget]').click()");
         find(By.text(Pattern.compile("(?i)add( automatically| to home screen)?")), "ajout du widget").click();
