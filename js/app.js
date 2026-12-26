@@ -69,7 +69,9 @@ function setStatus(id, status) {
   return state.books[i];
 }
 function addBook(raw) {
-  const b = cleanBook({ ...raw, id: uid(), addedAt: Date.now(), updatedAt: Date.now() });
+  // Dans une série déjà suivie, garde la même graphie des auteurs : les goûts se comparent par nom.
+  const sibling = raw.series && !raw.authors?.some?.((a) => /^[\p{Script=Latin}\p{M}\s.'’-]+$/u.test(a)) && state.books.find((o) => norm(o.series) === norm(raw.series));
+  const b = cleanBook({ ...raw, authors: sibling ? sibling.authors : raw.authors, id: uid(), addedAt: Date.now(), updatedAt: Date.now() });
   // Un livre lu autrefois garde sa date, ou aucune : il ne gonfle pas les statistiques de l'année.
   const full = b.status === 'encours' ? withStatus(b, 'encours')
     : b.status === 'lu' ? { ...withStatus(b, 'lu'), startedAt: null, finishedAt: b.finishedAt } : b;

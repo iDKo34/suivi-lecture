@@ -29,7 +29,8 @@ export function parseTitle(raw) {
     // « One Piece - Édition originale » et « Dune - Collector » restent One Piece et Dune.
     .replace(/\s*[-–(]\s*(?:[ée]dition|collector|illustr[ée]|annot[ée]|int[ée]grale collector)[^,)]*\)?/i, '')
     .replace(/\b(tome) ([IVX]+)\b/i, (all, t, r) => (ROMAN[r.toUpperCase()] ? `${t} ${ROMAN[r.toUpperCase()]}` : all))
-    .replace(/^(\D+) 0(\d)$/, '$1, tome $2');
+    .replace(/^(\D+) 0(\d)$/, '$1, tome $2')
+    .replace(/^(.+) \((\d{1,3})\)$/, '$1, tome $2');
   const m = text.match(/^(.+?)[\s,:(\[–—-]+(?:tome|vol(?:ume)?\.?|t\.?|n°|#)\s*(\d{1,3})(?!\d)\)?\]?(.*)$/i);
   if (!m) return { title: text, series: '', volume: null };
   const series = m[1].replace(/[\s,:(–—-]+(?:tome)?[\s,:(–—-]*$/i, '');

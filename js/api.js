@@ -26,11 +26,15 @@ function draft(raw) {
 
 const LATIN = /^[\p{Script=Latin}\p{M}\s.'’,-]+$/u;
 /** « 尾田栄一郎 » → « Eiichiro Oda » : le catalogue garde les autres écritures à part. */
+const romanized = new Map();
 function authorNames(doc) {
   const names = (doc.author_name || []).slice(0, 3);
   if (names.length !== 1 || LATIN.test(names[0])) return names;
-  const other = (doc.author_alternative_name || []).filter((n) => LATIN.test(n) && /^\p{Lu}.*\s/u.test(n) && n !== n.toUpperCase());
-  return [other.find((n) => !n.includes(',')) || other[0]?.split(',').reverse().join(' ').trim() || names[0]];
+  // Plusieurs transcriptions circulent (« Echiro Oda ») : la plus complète gagne, la même pour tous les tomes.
+  const best = (doc.author_alternative_name || []).filter((n) => LATIN.test(n) && /^\p{Lu}\S+ \S+$/u.test(n) && !n.includes(',') && n !== n.toUpperCase())
+    .concat(romanized.get(names[0]) || []).sort((a, b) => norm(b).length - norm(a).length || a.localeCompare(b))[0];
+  if (best) romanized.set(names[0], best);
+  return [best || names[0]];
 }
 function fromOpenLibrary(doc) {
   const ed = doc.editions?.docs?.[0] || {};
@@ -59,7 +63,9 @@ async function openLibrary(q, extra = {}) {
   const params = new URLSearchParams({ q, fields: FIELDS, lang: 'fr', limit: '20', ...extra });
   const url = `https://openlibrary.org/search.json?${params}`;
   const data = await getJson(url).catch(() => getJson(url)); // le service a des ratés passagers
-  return (data.docs || []).filter((d) => d.title).map(fromOpenLibrary);
+  const docs = (data.docs || []).filter((d) => d.title);
+  docs.forEach(authorNames); // premier passage : choisit une transcription commune
+  return docs.map(fromOpenLibrary);
 }
 async function google(q, key, extra = {}) {
   const params = new URLSearchParams({ q, maxResults: '20', printType: 'books', country: 'FR', ...extra, ...(key ? { key } : {}) });
