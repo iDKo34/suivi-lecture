@@ -80,6 +80,7 @@ textarea { min-height: 110px; resize: vertical; }
 ::placeholder { color: #858c91; opacity: 1; }
 input[type=range] { padding: 0; border: 0; background: none; accent-color: var(--accent); min-height: 44px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .three { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+.copies { display: grid; gap: 10px; } .copies > div { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px; }
 .short { width: 92px; }
 
 .stars { display: flex; gap: 2px; margin-left: -8px; }

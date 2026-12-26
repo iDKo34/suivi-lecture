@@ -1,6 +1,7 @@
 import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes,
   recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
+  FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
 } from './logic.js';
 import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress, reviewYear, undated, yearReview } from './bilan.js';
 import { drawWall } from './mur.js';
@@ -8,7 +9,7 @@ import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
 import { search, byIsbn, byTome, seriesName, discover, details, seriesOf, tomesOf, builtin } from './api.js';
 import { corrections, untangle, changes } from './verif.js';
-import { isbn13 } from './bnf.js';
+import { isbn10, isbn13 } from './bnf.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
 import * as kobo from './kobo.js';
@@ -56,6 +57,17 @@ const chip = (act, value, text, on) => h`<button type="button" class="chip" data
 const starPicker = (n) => h`<div class="stars" role="group" aria-label="Note sur 5 étoiles">${[1, 2, 3, 4, 5].map((i) =>
   h`<button type="button" data-act="star" data-v="${i}" class="${i <= n ? 'on' : ''}" aria-pressed="${i === n}" aria-label="${n2(i, 'étoile')}">★</button>`)}</div>`;
 
+/** Un choix par format : possédé, à acheter, ou aucun. */
+const copyChips = (act, b) => { const copies = copiesOf(b); return h`<div class="copies">${Object.entries(FORMATS).map(([f, name]) => h`<div role="group" aria-label="${name}"><span>${name}</span>
+  <div class="chips">${chip(act, `${f}:1`, 'Possédé', copies[f] === true)}${chip(act, `${f}:0`, 'À acheter', copies[f] === false)}${chip(act, `${f}:`, 'Non', !(f in copies))}</div></div>`)}</div>`; };
+/** Les exemplaires après un toucher, ou null s'il n'en resterait aucun. */
+function pickCopy(b, v) {
+  const [f, on] = v.split(':'); const { [f]: old, ...rest } = copiesOf(b);
+  const next = on ? { ...rest, [f]: on === '1' } : rest;
+  if (Object.keys(next).length) return copiesOf({ copies: next });
+  toast('Garde au moins un format.'); return null;
+}
+
 let toastTimer;
 function toast(text, undo) {
   clearTimeout(toastTimer);
@@ -94,6 +106,12 @@ function update(id, patch) {
   commit();
   return state.books[i];
 }
+/** `updatedAt` ne bouge pas : ce n'est pas une lecture. `isbn` : celui d'une autre édition du même livre. */
+function setCopies(id, copies, isbn = '') {
+  const i = state.books.findIndex((b) => b.id === id); const b = state.books[i];
+  state.books[i] = cleanBook({ ...b, ...withCopies(copies), ...(!isbn || hasIsbn(b, isbn) ? {} : b.isbn ? { isbns: [...(b.isbns || []), isbn] } : { isbn }) });
+  commit();
+}
 function setStatus(id, status) {
   const i = state.books.findIndex((b) => b.id === id);
   state.books[i] = withStatus(state.books[i], status);
@@ -113,7 +131,7 @@ function addBook(raw) {
 /** Deux ISBN différents d'une série dont le tome manque : « Naruto » et « Naruto » peuvent être deux tomes. */
 const otherTome = (a, b) => !!(a.isbn && b.isbn && a.isbn !== b.isbn && [a, b].some((x) => x.series && x.volume == null && norm(x.title) === norm(x.series)));
 const duplicate = (b, exceptId) => state.books.find((o) => o.id !== exceptId
-  && ((b.isbn && o.isbn === b.isbn) || (bookKey(o) === bookKey(b) && !otherTome(b, o))
+  && ([b.isbn, ...(b.isbns || [])].some((i) => hasIsbn(o, i)) || (bookKey(o) === bookKey(b) && !otherTome(b, o))
     // La série peut n'être connue que d'un côté : le titre et l'auteur suffisent alors.
     || ((b.volume == null || o.volume == null) && norm(o.title) === norm(b.title) && norm(o.authors[0]) === norm(b.authors[0]) && !otherTome(b, o))));
 const catalog = () => [...found.items, ...CATALOG];
@@ -333,7 +351,7 @@ function home() {
 }
 
 function line(b) {
-  const bits = [KINDS[b.kind], b.format === 'epub' ? 'epub' : 'papier', !b.owned && 'à acheter'].filter(Boolean).join(', ');
+  const bits = `${KINDS[b.kind]}, ${copiesText(b)}`;
   return h`<a class="item" href="#/livre/${b.id}">${cover(b)}<div><h3>${label(b)}</h3>
     <p class="small soft">${b.authors.join(', ')}</p>
     <p class="small soft">${b.status === 'encours' ? h`<span class="num">En cours, ${progressText(b).toLowerCase()}</span>` : b.rating ? h`${STATUSES[b.status]} ${starText(b.rating)}` : STATUSES[b.status]}</p>
@@ -350,14 +368,16 @@ function spine(b, link = true) {
     <span class="body" style="width:${w}px;height:${TALL[b.kind] || 142}px"><span class="name">${name}</span>${b.volume != null && b.series ? h`<span class="num">${b.volume}</span>` : ''}</span></a>`;
 }
 const shelf = (content) => h`<div class="shelf"><div class="rail">${content}</div></div>`;
-const tileOf = (b) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${b.owned ? '' : ', à acheter'}">${cover(b, 'fill')}
-  <span class="state">${b.status === 'encours' ? h`<em class="num">${progress(b)} %</em>` : !b.owned ? 'À acheter' : b.rating ? starText(b.rating) : STATUSES[b.status]}</span></a>`;
+/** Ce qu'il reste à acheter : « À acheter », ou « Epub à acheter » quand l'autre format est déjà là. */
+const toBuy = (b) => { const copies = copiesOf(b); return b.owned ? Object.keys(copies).filter((f) => !copies[f]).map((f) => `${FORMATS[f]} à acheter`)[0] : 'À acheter'; };
+const tileOf = (b) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
+  <span class="state">${ui.filter === 'acheter' ? toBuy(b) : b.status === 'encours' ? h`<em class="num">${progress(b)} %</em>` : !b.owned ? 'À acheter' : b.rating ? starText(b.rating) : STATUSES[b.status]}</span></a>`;
 const bySeries = (a, b) => norm(a.series || a.title).localeCompare(norm(b.series || b.title)) || (a.volume ?? 0) - (b.volume ?? 0);
 const SHELVES = { encours: 'En cours', alire: 'À lire', lu: 'Lus', abandonne: 'Abandonnés' };
 
 function library() {
   const q = norm(ui.q); const covers = prefs.view !== 'etageres';
-  const match = (b) => (ui.filter === 'tous' || (ui.filter === 'acheter' ? !b.owned : b.status === ui.filter))
+  const match = (b) => (ui.filter === 'tous' || (ui.filter === 'acheter' ? !!toBuy(b) : b.status === ui.filter))
     && (!q || norm([b.title, b.series, ...b.authors].join(' ')).includes(q));
   const list = state.books.filter(match).sort(bySeries);
   const filters = [['tous', 'Tous'], ...Object.entries(SHELVES), ['acheter', 'À acheter']];
@@ -466,18 +486,34 @@ async function runSearch(q) {
 }
 async function lookup(raw) {
   const isbn = isbn13(raw);
-  const mine = state.books.find((b) => b.isbn && isbn13(b.isbn) === isbn);
-  if (mine) { ui.results = null; toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${mine.id}`); return; }
+  const mine = state.books.find((b) => hasIsbn(b, isbn) || hasIsbn(b, isbn10(isbn)));
+  if (mine) { ui.results = null; alreadyHere(mine, { papier: true }, isbn); return; }
   let book = null; let failed = false;
   try { book = await byIsbn(isbn); } catch { failed = true; }
   ui.results = null;
+  const twin = book && duplicate(cleanBook(tidyName(sameName(book))));
+  if (twin) { alreadyHere(twin, { papier: true }, isbn, book); return; } // un code-barres vient d'un livre papier
   openForm(book || { title: '', isbn });
   if (!book) toast(failed ? 'Catalogues injoignables : complète la fiche.' : 'Livre absent des catalogues : complète la fiche.');
 }
 
+let offered = null; // la fiche déjà là et l'exemplaire proposé : { id, copies, isbn, raw }
+/** Un livre déjà dans l'appli : s'il apporte un autre format, propose de le noter sur la même fiche. */
+function alreadyHere(b, copies, isbn = '', raw = null) {
+  const next = addCopies(b, copies); const mine = copiesOf(b);
+  if (sameCopies(next, mine) && !raw) { toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${b.id}`); return; }
+  offered = { id: b.id, copies, isbn, raw }; sheet.dataset.kind = 'copies';
+  const news = Object.keys(next).filter((f) => next[f] !== mine[f]).map((f) => `${f === 'epub' ? 'l’epub' : 'le papier'}${next[f] ? '' : ' à acheter'}`);
+  openSheet(h`<div class="stack"><div class="pick">${cover(b, 'mid')}<div class="grow"><h2>Déjà dans tes livres</h2><p><b>${label(b)}</b></p>
+      <p class="small soft">${b.authors.join(', ')}</p><p class="why">Sur ta fiche : ${copiesText(b)}.</p></div></div>
+    ${news.length ? h`<button class="btn main wide" data-act="copies-add">Ajouter ${news.join(' et ')}</button>` : ''}
+    <button class="btn ${news.length ? 'quiet' : 'main'} wide" data-act="copies-see">Voir la fiche sans rien changer</button>
+    ${raw && h`<button class="btn quiet wide" data-act="copies-other">C’est un autre livre</button>`}</div>`);
+}
+
 // ---------- Fiche : formulaire ----------
 function openForm(raw, id) {
-  ui.draft = { status: 'alire', format: 'papier', owned: true, kind: 'roman', genres: [], authors: [], rating: 0, ...(id ? raw : tidyName(sameName(raw))), id };
+  ui.draft = { status: 'alire', kind: 'roman', genres: [], authors: [], rating: 0, ...(id ? raw : tidyName(sameName(raw))), ...withCopies(copiesOf(raw)), id };
   go(`fiche${id ? `/${id}` : ''}`);
   fillSeries(ui.draft);
 }
@@ -500,8 +536,7 @@ function form() {
       <p class="small soft" style="margin-top:6px">Sans date, le livre compte pour les conseils mais pas dans les statistiques.</p></div>
     <div><p class="lab">Type</p><div class="chips">${Object.entries(KINDS).map(([k, t]) => chip('d-kind', k, t, d.kind === k))}</div></div>
     <div><p class="lab">Genres, utiles pour les conseils</p><div class="chips">${GENRES.map((g) => chip('d-genre', g, g, d.genres.includes(g)))}</div></div>
-    <div class="two"><div><p class="lab">Format</p><div class="chips">${chip('d-format', 'papier', 'Papier', d.format === 'papier')}${chip('d-format', 'epub', 'Epub', d.format === 'epub')}</div></div>
-    <div><p class="lab">Possession</p><div class="chips">${chip('d-owned', '1', 'Possédé', d.owned)}${chip('d-owned', '0', 'À acheter', !d.owned)}</div></div></div>
+    <div><p class="lab">Papier, epub, ou les deux</p><div id="d-copies">${copyChips('d-copy', d)}</div></div>
     <div class="two"><label class="f">Pages<input name="pages" inputmode="numeric" value="${d.pages}"></label><label class="f">ISBN<input name="isbn" inputmode="numeric" value="${d.isbn}"></label></div>
     <button class="btn main wide">Enregistrer</button>
   </form>`;
@@ -517,7 +552,7 @@ function submitForm(el) {
   // Une série effacée à la main ne revient pas toute seule.
   if (!book.series && (d.auto || d.ref || old?.series)) { found.looked[bookKey(book)] = 1e9; saveFound(); }
   const dup = duplicate(book, d.id);
-  if (dup && !d.id) { toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${dup.id}`); return; }
+  if (dup && !d.id) { alreadyHere(dup, book.copies, book.isbn); return; }
   if (!keepPhoto(book.cover)) { toast(NO_ROOM); return; }
   if (old) { update(old.id, book); go(`livre/${old.id}`); toast('Fiche enregistrée.'); return; }
   if (!['lu', 'abandonne'].includes(book.status)) book.rating = 0;
@@ -616,8 +651,7 @@ function book(id) {
     <section><h2>Ma note</h2>${starPicker(b.rating)}</section>
     <section><label class="f" for="review">Mon avis</label><textarea id="review" style="margin-top:6px" placeholder="Ce que tu en retiens">${b.review}</textarea></section>
     <div id="serie">${seriesBlock(b)}</div>
-    <section class="two"><div><h2 style="margin-bottom:12px">Format</h2><div class="chips">${chip('format', 'papier', 'Papier', b.format === 'papier')}${chip('format', 'epub', 'Epub', b.format === 'epub')}</div></div>
-      <div><h2 style="margin-bottom:12px">Possession</h2><div class="chips">${chip('owned', '1', 'Possédé', b.owned)}${chip('owned', '0', 'À acheter', !b.owned)}</div></div></section>
+    <section><h2>Papier et epub</h2>${copyChips('copy', b)}</section>
     <section><button class="btn quiet danger" style="margin-left:-10px" data-act="delete" data-v="${id}">Supprimer ce livre</button></section>`;
 }
 
@@ -928,7 +962,7 @@ async function scanSheet() {
 }
 async function foundIsbn(isbn) {
   const msg = $('#scan-msg'); if (msg) msg.textContent = `Code ${isbn} lu, je cherche le livre…`;
-  await lookup(isbn); if (sheet.open) closeSheet();
+  await lookup(isbn); if (sheet.open && sheet.dataset.kind === 'scan') closeSheet();
 }
 
 // ---------- Couverture : photo, image du téléphone ou couverture dessinée ----------
@@ -1078,7 +1112,7 @@ const koboState = (k) => (k.status === 'lu' ? 'Lu' : `${k.pct} %`);
 const bookState = (b) => (b.status === 'encours' ? `${progress(b)} %` : STATUSES[b.status]);
 function koboRow({ k, target, sure, on }, i) {
   const b = target && get(target); const same = b && kobo.advance(b, k) === b;
-  const change = !b ? `Nouveau, ${koboState(k).toLowerCase()}` : same ? `Déjà à jour, ${bookState(b).toLowerCase()}` : `${bookState(b)} → ${koboState(k)}`;
+  const change = !b ? `Nouveau, ${koboState(k).toLowerCase()}` : `${kobo.moves(b, k) ? `${bookState(b)} → ${koboState(k)}` : `Déjà à jour, ${bookState(b).toLowerCase()}`}${kobo.lacksEpub(b) ? ', ajoute l’epub à la fiche' : ''}`;
   return h`<div class="koboRow"><label><input type="checkbox" data-kobo="${i}" ${on ? 'checked' : ''} ${same ? 'disabled' : ''}><span><b>${b ? label(b) : label(k)}</b>
       ${b && norm(k.raw) !== norm(b.title) && norm(k.raw) !== norm(label(b)) ? h`<span class="small soft">Sur la Kobo : ${k.raw}</span>` : !b && h`<span class="small soft">${k.authors.join(', ')}</span>`}
       <span class="small num">${change}${b && !same && kobo.goesBack(b, k) ? ', la Kobo est en retrait' : ''}</span></span></label>
@@ -1164,8 +1198,11 @@ const ACTIONS = {
   'cover-snap': () => { const pic = snapshot($('video', sheet)); endCamera(); adjustCover(pic); },
   'cover-use': () => setCover(newPhoto(cut())),
   status: (v) => { const { id } = route(); if (v === get(id).status) return; if (v === 'lu') finish(id); else { setStatus(id, v); render(); } },
-  format: (v) => { update(route().id, { format: v }); render(); },
-  owned: (v) => { update(route().id, { owned: v === '1' }); render(); },
+  copy: (v) => { const b = get(route().id); const next = pickCopy(b, v); if (next) { setCopies(b.id, next); render(); $(`[data-act=copy][data-v="${v}"]`)?.focus({ preventScroll: true }); } },
+  'copies-add': () => { const { id, copies, isbn } = offered; const old = get(id); const before = { ...withCopies(copiesOf(old)), isbn: old.isbn, isbns: old.isbns };
+    setCopies(id, addCopies(old, copies), isbn); go(`livre/${id}`); toast(`${label(old)} : ${copiesText(get(id))}.`, () => { if (get(id)) { Object.assign(get(id), before); commit(); render(); } }); },
+  'copies-see': () => go(`livre/${offered.id}`),
+  'copies-other': () => { const { raw } = offered; closeSheet(); openForm(raw); },
   unit: (v) => { const { id } = $('#progress').dataset; const b = get(id); update(id, v === 'pct' ? { unit: v, pct: b.unit === 'pages' ? progress(b) : b.pct } : { unit: v, page: b.pages && b.unit === 'pct' ? Math.round((b.pages * b.pct) / 100) : b.page }); progressSheet(id); },
   star: (v, el) => {
     const n = Number(v);
@@ -1176,8 +1213,7 @@ const ACTIONS = {
   'fin-next': () => afterFinish(sheet.dataset.id),
   'd-status': (v, el) => { ui.draft.status = v; press(el); $('#d-rating').hidden = !['lu', 'abandonne'].includes(v); $('#d-finished').hidden = v !== 'lu'; },
   'd-kind': (v, el) => { ui.draft.kind = v; press(el); },
-  'd-format': (v, el) => { ui.draft.format = v; press(el); },
-  'd-owned': (v, el) => { ui.draft.owned = v === '1'; press(el); },
+  'd-copy': (v) => { const next = pickCopy(ui.draft, v); if (next) { Object.assign(ui.draft, withCopies(next)); $('#d-copies').innerHTML = put(copyChips('d-copy', ui.draft)); $(`[data-act=d-copy][data-v="${v}"]`)?.focus({ preventScroll: true }); } },
   'd-genre': (v, el) => { const g = ui.draft.genres; ui.draft.genres = g.includes(v) ? g.filter((x) => x !== v) : [...g, v]; el.setAttribute('aria-pressed', !g.includes(v)); },
   'pick-start': (v) => {
     const { item } = shownPicks[v]; ui.fil = null; setStatus(item.id, 'encours');

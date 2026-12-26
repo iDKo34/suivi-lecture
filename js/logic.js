@@ -9,6 +9,34 @@ export const GENRES = [
 
 const DAY = 86400000;
 
+// ---------- Exemplaires : le même livre en papier, en epub, ou les deux ----------
+
+export const FORMATS = { papier: 'Papier', epub: 'Epub' };
+/** Les exemplaires d'une fiche : { papier: true } possédé, { epub: false } à acheter. Lit aussi l'ancienne forme, `format` et `owned`. */
+export function copiesOf(b) {
+  const own = Object.keys(FORMATS).filter((f) => typeof b?.copies?.[f] === 'boolean').map((f) => [f, b.copies[f]]);
+  return own.length ? Object.fromEntries(own) : { [b?.format === 'epub' ? 'epub' : 'papier']: b?.owned !== false };
+}
+/** Les champs d'une fiche pour ces exemplaires. `owned` : j'en possède au moins un, donc je peux le lire. */
+export function withCopies(copies) {
+  const all = Object.keys(copies);
+  return { copies, format: all.find((f) => copies[f]) || all[0], owned: all.some((f) => copies[f]) };
+}
+/** Ajoute des exemplaires à ceux d'une fiche ; un exemplaire possédé le reste. */
+export const addCopies = (b, more) => {
+  const mine = copiesOf(b);
+  return copiesOf({ copies: Object.fromEntries(Object.keys(FORMATS).map((f) => [f, mine[f] || (more[f] ?? mine[f])])) });
+};
+export const sameCopies = (x, y) => Object.keys(FORMATS).every((f) => x[f] === y[f]);
+/** « papier et epub », « papier, epub à acheter ». */
+export function copiesText(b) {
+  const copies = copiesOf(b); const have = Object.keys(copies).filter((f) => copies[f]); const buy = Object.keys(copies).filter((f) => !copies[f]);
+  if (!have.length) return `${buy.join(' et ')}, à acheter`;
+  return [have.join(' et '), ...buy.map((f) => `${f} à acheter`)].join(', ');
+}
+/** Le papier et l'epub ont chacun leur ISBN : `isbns` garde ceux des autres éditions de la même fiche. */
+export const hasIsbn = (b, isbn) => !!isbn && (b.isbn === isbn || !!b.isbns?.includes(isbn));
+
 export const norm = (s) => String(s ?? '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -431,6 +459,7 @@ export function cleanBook(raw, now = Date.now()) {
   const authors = (Array.isArray(r.authors) ? r.authors : String(r.authors ?? '').split(',')).map((a) => str(a, 120)).filter(Boolean).slice(0, 6);
   const series = str(r.series, 200);
   const volume = series ? num(r.volume, 9999) : null;
+  const isbns = [...new Set((Array.isArray(r.isbns) ? r.isbns : []).map(validIsbn))].filter((i) => i && i !== validIsbn(r.isbn)).slice(0, 6);
   return {
     id: str(r.id, 60).replace(/[^\w-]/g, '') || uid(),
     title: str(r.title, 300) || (series ? label({ series, volume, title: series }) : 'Sans titre'),
@@ -444,13 +473,13 @@ export function cleanBook(raw, now = Date.now()) {
     unit: r.unit === 'pct' ? 'pct' : 'pages',
     rating: clamp(Math.round(num(r.rating, 5) || 0), 0, 5),
     review: str(r.review, 5000),
-    format: r.format === 'epub' ? 'epub' : 'papier',
-    owned: r.owned !== false,
+    ...withCopies(copiesOf(r)),
     isbn: validIsbn(r.isbn) || '',
     cover: isPhoto(r.cover) || /^https:\/\//i.test(str(r.cover, 1000)) ? str(r.cover, 1000) : '',
     addedAt: date(r.addedAt) || now, startedAt: date(r.startedAt), finishedAt: date(r.finishedAt),
     updatedAt: date(r.updatedAt) || now,
     ...(r.readYear === 0 || (Number.isInteger(r.readYear) && r.readYear > 1900 && r.readYear < 3000) ? { readYear: r.readYear } : {}), // voir yearRead
+    ...(isbns.length ? { isbns } : {}), // voir hasIsbn
     ...(str(r.kobo) ? { kobo: str(r.kobo) } : {}), // le livre de la liseuse déjà relié à cette fiche
   };
 }
