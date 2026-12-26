@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -45,7 +46,8 @@ public class MainActivity extends Activity {
     private boolean failed;
     private ValueCallback<Uri[]> picking;
     private PermissionRequest asking;
-    private String toSave, koboColumns, koboWhere;
+    private byte[] toSave;
+    private String koboColumns, koboWhere;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle state) {
@@ -101,6 +103,12 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void askWhere(String name, byte[] data, String type) {
+        toSave = data;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name), SAVE);
+        } catch (ActivityNotFoundException e) { toSave = null; say("Ce téléphone ne propose pas d’enregistrer un fichier."); }
+    }
     private void browse(Uri u) {
         if (!"https".equals(u.getScheme())) return;
         try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException e) { say("Aucune appli ne peut ouvrir ce lien."); }
@@ -184,7 +192,7 @@ public class MainActivity extends Activity {
         }
         if (code == SAVE && toSave != null) {
             if (u != null) try (OutputStream out = getContentResolver().openOutputStream(u, "wt")) {
-                out.write(toSave.getBytes(StandardCharsets.UTF_8));
+                out.write(toSave);
                 say("Fichier enregistré.");
             } catch (IOException e) { say("Le fichier n’a pas pu être enregistré."); }
             toSave = null;
@@ -219,11 +227,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openUrl(String url) { runOnUiThread(() -> browse(Uri.parse(url))); }
         @JavascriptInterface public void saveFile(String name, String text, String type) {
             runOnUiThread(() -> {
-                toSave = text;
-                try {
-                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name), SAVE);
-                } catch (ActivityNotFoundException e) { toSave = null; say("Ce téléphone ne propose pas d’enregistrer un fichier."); }
+                askWhere(name, text.getBytes(StandardCharsets.UTF_8), type);
             });
+        }
+        /** L'image du bilan, en base64 : partagée, ou ajoutée à la galerie. */
+        @JavascriptInterface public void sendImage(String name, String base64, boolean share) {
+            String safe = name.replaceAll("[^\\w.-]", "");
+            try {
+                byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                if (share) {
+                    Intent chooser = Images.share(MainActivity.this, safe, data);
+                    runOnUiThread(() -> startActivity(chooser));
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    Images.keep(MainActivity.this, safe, data);
+                    runOnUiThread(() -> say("Image ajoutée à ta galerie."));
+                } else runOnUiThread(() -> askWhere(safe, data, "image/jpeg"));
+            } catch (IOException | IllegalArgumentException e) { runOnUiThread(() -> say("L’image n’a pas pu être enregistrée.")); }
+        }
+        /** Une couverture que la page n'a pas le droit de lire. Réponse dans lectureImage(). */
+        @JavascriptInterface public void fetchImage(String url) {
+            Covers.read(url, data -> runOnUiThread(() -> {
+                if (!isDestroyed()) web.evaluateJavascript("window.lectureImage && lectureImage(" + JSONObject.quote(url) + "," + JSONObject.quote(data) + ")", null);
+            }));
         }
         @JavascriptInterface public void pinWidget() {
             runOnUiThread(() -> {

@@ -1,5 +1,5 @@
 // Profil lecteur et statistiques, sans affichage ni réseau.
-import { KINDS, clamp, dayKey, nextInSeries, norm, seriesMap } from './logic.js';
+import { KINDS, clamp, dayKey, nextInSeries, norm, seriesMap, yearRead } from './logic.js';
 
 const DAY = 86400000;
 
@@ -14,7 +14,7 @@ const BY_KIND = { roman: 'Rat de bibliothèque', bd: 'Bédéphile', manga: 'Mang
 export const ENOUGH = 5; // livres lus à partir desquels le profil n'est plus un aperçu
 
 export const readBooks = (books, year = null) => books.filter((b) => b.status === 'lu'
-  && (year == null || (b.finishedAt && new Date(b.finishedAt).getFullYear() === year)));
+  && (year == null || yearRead(b) === year));
 const sum = (list, f) => list.reduce((t, b) => t + f(b), 0);
 export const averageNote = (books) => { const rated = books.filter((b) => b.rating); return rated.length ? sum(rated, (b) => b.rating) / rated.length : null; };
 
@@ -82,7 +82,7 @@ export function pagesPerDay(books, from, to) {
 
 export function rhythm(books, year, now = Date.now()) {
   const done = readBooks(books, year); const from = new Date(year, 0, 1).getTime();
-  const months = Array.from({ length: 12 }, (_, i) => { const list = done.filter((b) => new Date(b.finishedAt).getMonth() === i); return { books: list, pages: sum(list, (b) => b.pages || 0) }; });
+  const months = Array.from({ length: 12 }, (_, i) => { const list = done.filter((b) => b.finishedAt && new Date(b.finishedAt).getMonth() === i); return { books: list, pages: sum(list, (b) => b.pages || 0) }; });
   const timed = done.filter(readingDays); const speed = (b) => b.pages / readingDays(b);
   return {
     count: done.length, pages: sum(done, (b) => b.pages || 0), months,
@@ -132,4 +132,66 @@ export function seriesProgress(books, totals = {}, lists = {}) {
     open.push({ key: s.key, name: s.name, book: last, done, total: total >= done ? total : null, current, next, at: Math.max(...s.books.map((b) => (b.status === 'encours' ? b.updatedAt : b.finishedAt || 0))) });
   }
   return { open: open.sort((a, b) => b.at - a.at), finished };
+}
+
+// ---------- Bilan de l'année ----------
+
+/** L'année dont c'est le moment de faire le bilan : en décembre celle qui finit, en janvier la précédente. */
+export function reviewYear(now = new Date()) {
+  const m = now.getMonth(); return m === 11 ? now.getFullYear() : m === 0 ? now.getFullYear() - 1 : null;
+}
+/** Les livres lus sans date de fin et sans réponse à « Lu cette année-là ? ». */
+export const undated = (books) => books.filter((b) => b.status === 'lu' && yearRead(b) == null);
+
+/** Tout ce que raconte le bilan, ou null si aucun livre n'est compté dans l'année. */
+export function yearReview(books, year) {
+  const read = readBooks(books, year).sort((a, b) => (a.finishedAt || 0) - (b.finishedAt || 0) || a.addedAt - b.addedAt);
+  if (!read.length) return null;
+  const { months, pages, biggest } = rhythm(books, year);
+  // Un coup de cœur par série ; à note égale, le plus récent.
+  const loved = read.filter((b) => b.rating >= 4).sort((a, b) => b.rating - a.rating || (b.finishedAt || 0) - (a.finishedAt || 0)).filter(firstOfSeries);
+  const active = months.filter((m) => m.pages); const top = Math.max(...months.map((m) => m.pages));
+  return {
+    year, books: read, count: read.length, pages, biggest, loved: loved.slice(0, 3), portrait: portrait(read),
+    unpaged: read.filter((b) => !b.pages).length,
+    // Un seul mois connu ne dit rien du rythme de l'année.
+    months: active.length > 1 ? months.map((m) => m.pages) : null, topMonth: active.length > 1 ? months.findIndex((m) => m.pages === top) : null,
+  };
+}
+
+const MOST = 108; // au-delà, les couvertures seraient trop petites
+/**
+ * Range `n` couvertures sur un mur de largeur `width`, sans trou, les premières pouvant être agrandies.
+ * Renvoie { height, cells } : une case { x, y, w, h } par livre, dans l'ordre.
+ */
+export function wall(n, width = 1080, gap = 11) {
+  const count = Math.min(n, MOST); const goal = width * 1.15; let best = null;
+  for (let cols = 1; cols <= 12; cols += 1) for (let big = 1; big <= Math.min(4, cols); big += 1) for (let twos = 0; twos <= 3; twos += 1) {
+    if (big === 1 && twos) continue;
+    const bigs = big > 1 ? 1 + twos : 0;
+    if (bigs > count) continue;
+    const need = (big > 1 ? big * big : 0) + twos * 4 + count - bigs;
+    const rows = need / cols; if (rows < big || !Number.isInteger(rows)) continue;
+    const taken = new Set(); const spots = [];
+    const place = (c, r, s) => {
+      if (c < 0 || r < 0 || c + s > cols || r + s > rows) return false;
+      const keys = []; for (let i = 0; i < s; i += 1) for (let j = 0; j < s; j += 1) keys.push(`${c + i},${r + j}`);
+      if (keys.some((k) => taken.has(k))) return false;
+      keys.forEach((k) => taken.add(k)); spots.push({ c, r, s }); return true;
+    };
+    if (big > 1 && !place(0, 0, big)) continue;
+    // Les autres grandes vont dans les coins libres, celui d'en bas à droite d'abord.
+    if ([[cols - 2, rows - 2], [cols - 2, 0], [0, rows - 2]].filter(([c, r]) => spots.length <= twos && place(c, r, 2)).length < twos) continue;
+    const w = (width - gap * (cols - 1)) / cols;
+    // Une couverture mesure 2 sur 3 ; on la rogne un peu pour approcher la hauteur voulue.
+    const natural = (w * 1.5 + gap) * rows - gap; const height = Math.min(natural * 1.14, Math.max(natural * 0.84, Math.min(1300, Math.max(width, natural))));
+    const score = (2 * Math.abs(height - goal)) / goal + Math.abs(height / natural - 1) + (bigs ? 0 : 0.35) - (twos ? 0.05 : 0);
+    if (height >= 990 && height <= 1330 && (!best || score < best.score)) best = { score, cols, rows, w, height, spots, taken };
+  }
+  // Un ou deux livres : côte à côte, un peu rognés.
+  if (!best) best = { cols: count, rows: 1, w: (width - gap * (count - 1)) / count, height: count === 1 ? 1300 : 990, spots: [], taken: new Set() };
+  const { cols, rows, w, height, spots, taken } = best; const h = (height - gap * (rows - 1)) / rows;
+  for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) if (!taken.has(`${c},${r}`)) spots.push({ c, r, s: 1 });
+  const cells = spots.map(({ c, r, s }) => ({ x: c * (w + gap), y: r * (h + gap), w: w * s + gap * (s - 1), h: h * s + gap * (s - 1) }));
+  return { height, cells };
 }

@@ -119,6 +119,7 @@ export function withStatus(b, status, now = Date.now()) {
   if (status === 'encours') Object.assign(next, { startedAt: b.startedAt || now, finishedAt: null });
   if (status === 'lu') Object.assign(next, { startedAt: b.startedAt || now, finishedAt: b.finishedAt || now, page: b.pages || b.page || 0, pct: 100 });
   if (status === 'abandonne') next.finishedAt = null;
+  if (status !== 'lu') delete next.readYear;
   // Relire un livre terminé repart de zéro.
   if (status === 'encours' && b.status === 'lu') Object.assign(next, { page: 0, pct: 0, startedAt: now });
   next.updatedAt = now;
@@ -359,10 +360,13 @@ export function discoveryQueries(books) {
 
 // ---------- Statistiques ----------
 
+/** L'année de lecture : celle de la date de fin, sinon celle que Mat a donnée. 0 : lu une autre année, on ne redemande pas. */
+export const yearRead = (b) => (b.finishedAt ? new Date(b.finishedAt).getFullYear() : b.readYear ?? null);
+
 export function stats(books, year) {
-  const done = books.filter((b) => b.status === 'lu' && b.finishedAt && new Date(b.finishedAt).getFullYear() === year);
+  const done = books.filter((b) => b.status === 'lu' && yearRead(b) === year);
   const months = Array(12).fill(0);
-  done.forEach((b) => { months[new Date(b.finishedAt).getMonth()] += 1; });
+  done.filter((b) => b.finishedAt).forEach((b) => { months[new Date(b.finishedAt).getMonth()] += 1; });
   const rated = done.filter((b) => b.rating);
   const kinds = Object.keys(KINDS).map((k) => ({ kind: k, n: done.filter((b) => b.kind === k).length }))
     .filter((k) => k.n).sort((a, b) => b.n - a.n);
@@ -443,6 +447,7 @@ export function cleanBook(raw, now = Date.now()) {
     cover: isPhoto(r.cover) || /^https:\/\//i.test(str(r.cover, 1000)) ? str(r.cover, 1000) : '',
     addedAt: date(r.addedAt) || now, startedAt: date(r.startedAt), finishedAt: date(r.finishedAt),
     updatedAt: date(r.updatedAt) || now,
+    ...(r.readYear === 0 || (Number.isInteger(r.readYear) && r.readYear > 1900 && r.readYear < 3000) ? { readYear: r.readYear } : {}), // voir yearRead
     ...(str(r.kobo) ? { kobo: str(r.kobo) } : {}), // le livre de la liseuse déjà relié à cette fiche
   };
 }

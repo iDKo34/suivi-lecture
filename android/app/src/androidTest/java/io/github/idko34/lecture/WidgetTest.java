@@ -53,6 +53,22 @@ public class WidgetTest {
         throw new AssertionError("Jamais vrai : " + code);
     }
 
+    /** L'icône telle qu'Android la découpe, puis sa version à une couleur pour les icônes à thème. */
+    @Test public void icone() throws Exception {
+        android.graphics.drawable.AdaptiveIconDrawable icon = (android.graphics.drawable.AdaptiveIconDrawable) c.getPackageManager().getApplicationIcon(c.getPackageName());
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(864, 432, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas k = new android.graphics.Canvas(b);
+        icon.setBounds(0, 0, 432, 432);
+        icon.draw(k);
+        assertEquals("le marque-page", 0xFFFFE3AC, b.getPixel(270, 150));
+        android.graphics.drawable.Drawable mono = icon.getMonochrome();
+        assertNotNull("icône à thème", mono);
+        mono.setBounds(432, 0, 864, 432);
+        mono.setTint(0xFF41392F);
+        mono.draw(k);
+        try (java.io.OutputStream out = new java.io.FileOutputStream(new File(c.getExternalFilesDir(null), "0-icone.png"))) { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); }
+    }
+
     /** La clé Google Books n'est acceptée que depuis l'adresse complète de l'appli : le WebView doit bien l'envoyer. */
     @Test public void googleBooksAccepteLaCle() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -104,6 +120,39 @@ public class WidgetTest {
         d.executeShellCommand("rm -r /sdcard/KOBOeReader");
         js(a, ask);
         until(a, "recu?.error === 'debranchee'");
+        in.runOnMainSync(a::finish);
+    }
+
+    /** L'image du bilan : dans la galerie, puis proposée au partage, et une couverture Google rendue lisible. */
+    @Test public void imageDuBilan() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        js(a, "const t = document.createElement('canvas'); t.width = 108; t.height = 192; t.getContext('2d').fillRect(0, 0, 50, 50);"
+                + " window.mur = t.toDataURL('image/jpeg').split(',')[1]; LectureNative.sendImage('../lecture-2026.jpg', mur, false); 0");
+        String[] want = {android.provider.MediaStore.Images.Media.DISPLAY_NAME, android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.provider.MediaStore.Images.Media._ID};
+        try (android.database.Cursor q = c.getContentResolver().query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, want, null, null, null)) {
+            assertTrue("l'image est dans la galerie", q != null && q.moveToLast());
+            assertTrue(q.getString(0), q.getString(0).contains("lecture-2026"));
+            assertEquals("Pictures/Lecture/", q.getString(1));
+            Uri kept = android.content.ContentUris.withAppendedId(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, q.getLong(2));
+            try (java.io.InputStream s = c.getContentResolver().openInputStream(kept)) {
+                android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(s);
+                assertNotNull("l'image se lit", b);
+                assertEquals(192, b.getHeight());
+            }
+        }
+        js(a, "window.recues = {}; window.lectureImage = (u, d) => { recues[u] = d; };"
+                + " LectureNative.fetchImage('https://covers.openlibrary.org/b/id/8739161-M.jpg'); LectureNative.fetchImage('https://openlibrary.org/rien.jpg'); 0");
+        until(a, "Object.keys(recues).length === 2");
+        assertEquals("true", js(a, "recues['https://covers.openlibrary.org/b/id/8739161-M.jpg'].startsWith('data:image/jpeg;base64,/9j/')"));
+        assertEquals("\"\"", js(a, "recues['https://openlibrary.org/rien.jpg']"));
+        js(a, "LectureNative.sendImage('lecture-2026.jpg', mur, true); 0");
+        Thread.sleep(5000);
+        shot("10-partage");
+        Uri lent = Uri.parse("content://" + c.getPackageName() + ".images/lecture-2026.jpg");
+        try (java.io.InputStream s = c.getContentResolver().openInputStream(lent)) { assertEquals(0xFF, s.read()); }
+        assertTrue("le choix de l'appli s'affiche", !c.getPackageName().equals(d.getCurrentPackageName()));
+        d.pressBack();
         in.runOnMainSync(a::finish);
     }
 

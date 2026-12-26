@@ -14,7 +14,8 @@ Aucune étape de construction.
 | Fichier | Rôle |
 | --- | --- |
 | `js/logic.js` | Règles et recommandations, sans affichage ni réseau |
-| `js/bilan.js` | Profil lecteur, goûts, rythme et pile de l'onglet Stats |
+| `js/bilan.js` | Profil lecteur, goûts, rythme et pile de l'onglet Stats, bilan de l'année |
+| `js/mur.js` | L'image du bilan : le mur de couvertures à partager |
 | `js/catalog.js` | Sélection intégrée pour les découvertes |
 | `js/api.js` | Recherche Open Library et Google Books |
 | `js/scan.js` | Lecture du code-barres |
@@ -39,5 +40,7 @@ La clé Google Books de `js/api.js` est visible, et c'est voulu : Google la limi
 APK signé à installer : [lecture.apk](https://idko34.github.io/suivi-lecture/lecture.apk).
 
 Depuis la version 1.4, l'appli lit aussi une Kobo branchée au téléphone (`Kobo.java`) : elle copie la base de la liseuse dans son cache, en tire la liste des livres, puis efface la copie. Elle n'a qu'un accès en lecture. Ne jamais déposer ici la base d'une vraie liseuse.
+
+Depuis la version 1.5, elle partage l'image du bilan ou l'ajoute à la galerie, et télécharge pour elle les couvertures que Google ne laisse pas lire à une page web.
 
 La page web reste la référence. À chaque enregistrement elle publie les livres en cours au widget (`js/native.js`), et reprend à l'ouverture les avancées faites depuis l'écran d'accueil. GitHub Actions fabrique l'APK non signé et teste le widget sur un téléphone simulé. La clé de signature n'est pas dans ce dépôt.
