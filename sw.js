@@ -1,8 +1,9 @@
 // Les fichiers de l'appli viennent du réseau quand il répond vite, sinon du téléphone.
-const SHELL = 'lecture-shell-v2';
+const SHELL = 'lecture-shell-v3';
 const COVERS = 'lecture-covers-v1';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/logic.js', 'js/catalog.js',
-  'js/api.js', 'js/scan.js', 'js/store.js', 'js/native.js', 'vendor/zxing.min.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
+  'js/api.js', 'js/scan.js', 'js/store.js', 'js/native.js', 'js/teinte.js', 'fonts/figtree.woff2', 'fonts/figtree-ext.woff2',
+  'fonts/barlow-condensed.woff2', 'fonts/barlow-condensed-ext.woff2', 'vendor/zxing.min.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 const MAX_COVERS = 400;
 
 self.addEventListener('install', (e) => {
