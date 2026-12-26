@@ -24,9 +24,9 @@
     </LinearLayout>
     <LinearLayout android:id="@+id/buttons" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
         android:orientation="horizontal" android:visibility="gone">
-        <TextView android:id="@+id/one" style="@style/WidgetButton" android:text="+1" />
-        <TextView android:id="@+id/ten" style="@style/WidgetButton" android:layout_marginStart="8dp" android:text="+10" />
-        <TextView android:id="@+id/other" style="@style/WidgetButton" android:layout_marginStart="8dp" android:text="@string/other_page" />
+        <TextView android:id="@+id/one" style="@style/WidgetButton" android:layout_marginEnd="8dp" android:text="+1" />
+        <TextView android:id="@+id/ten" style="@style/WidgetButton" android:layout_marginEnd="8dp" android:text="+10" />
+        <TextView android:id="@+id/other" style="@style/WidgetButton" android:text="@string/other_page" />
         <TextView android:id="@+id/finish" style="@style/WidgetButton" android:layout_marginStart="8dp" android:background="@drawable/button_main" android:text="@string/finish" android:textColor="@color/on_accent" android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>
