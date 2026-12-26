@@ -3,6 +3,12 @@ package io.github.idko34.lecture;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -14,12 +20,12 @@ import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Couvertures du widget, gardées en petit dans le cache de l'appli. */
+/** Couvertures du widget, gardées à sa taille dans le cache de l'appli. */
 final class Covers {
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private static final int MAX_BYTES = 3_000_000;
 
-    private static File file(Context c, String url) { return new File(c.getCacheDir(), "cover-" + Integer.toHexString(url.hashCode()) + ".png"); }
+    private static File file(Context c, String url) { return new File(c.getCacheDir(), "couverture-" + Integer.toHexString(url.hashCode()) + ".png"); }
 
     static Bitmap cached(Context c, String url) {
         if (url.isEmpty()) return null;
@@ -32,9 +38,9 @@ final class Covers {
         if (!url.startsWith("https://") || file(c, url).exists()) return;
         WORK.execute(() -> {
             try {
-                Bitmap b = download(url);
+                Bitmap b = download(url.replaceFirst("-M\\.jpg$", "-L.jpg")); // la grande image d'Open Library
                 if (b == null) return;
-                float k = Math.min(1f, 240f / b.getHeight());
+                float k = Math.min(1f, 600f / b.getHeight());
                 Bitmap small = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
                 File tmp = new File(c.getCacheDir(), "cover.tmp");
                 try (FileOutputStream out = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, out); }
@@ -59,9 +65,23 @@ final class Covers {
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(data, 0, data.length, o);
             o.inJustDecodeBounds = false;
-            o.inSampleSize = Math.max(1, o.outHeight / 480);
+            o.inSampleSize = Math.max(1, o.outHeight / 1200);
             return BitmapFactory.decodeByteArray(data, 0, data.length, o);
         } finally { h.disconnect(); }
+    }
+
+    /** Une couverture simple, avec le titre, pour les livres sans image. */
+    static Bitmap drawn(String title, int back, int ink) {
+        Bitmap b = Bitmap.createBitmap(300, 450, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(b);
+        canvas.drawColor(back);
+        TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(ink);
+        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setTextSize(44);
+        canvas.translate(26, 30);
+        StaticLayout.Builder.obtain(title, 0, title.length(), p, 248).setMaxLines(7).setEllipsize(TextUtils.TruncateAt.END).build().draw(canvas);
+        return b;
     }
 
     private Covers() { }

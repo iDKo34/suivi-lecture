@@ -58,7 +58,10 @@ public class WidgetTest {
         until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");
         js(a, "localStorage.setItem('lecture:v1', JSON.stringify({books:["
                 + "{id:'dune',title:'Dune',authors:['Frank Herbert'],status:'encours',pages:120,page:80,cover:'https://covers.openlibrary.org/b/id/2137711-M.jpg',updatedAt:Date.now()-9e6},"
-                + "{id:'saga',title:'Saga',series:'Saga',volume:2,status:'encours',unit:'pct',pct:40,kind:'comic',updatedAt:Date.now()-9e7}]})); location.hash='#/reglages'; location.reload()");
+                + "{id:'saga',title:'Saga',series:'Saga',volume:2,status:'encours',unit:'pct',pct:40,kind:'comic',updatedAt:Date.now()-9e7}]})); location.hash='#/'; location.reload()");
+        until(a, "!!document.querySelector('.hero')");
+        Thread.sleep(5000); // le temps de lire la couleur de la couverture
+        js(a, "location.hash='#/reglages'");
         until(a, "document.querySelector('h1').textContent === 'Réglages' && !!document.querySelector('[data-act=pin-widget]')");
         shot("1-reglages");
         assertEquals("Dune", Shelf.current(c).title);
@@ -67,17 +70,17 @@ public class WidgetTest {
         find(By.text(Pattern.compile("(?i)add( automatically| to home screen)?")), "ajout du widget").click();
         Thread.sleep(3000);
         d.pressHome();
-        find(By.text("Page 80 sur 120, 67\u00a0%"), "progression sur le widget");
+        find(By.text("80 sur 120"), "progression sur le widget");
         Thread.sleep(3000);
         shot("2-widget");
         find(By.text("+10"), "+10").click();
-        find(By.text("Page 90 sur 120, 75\u00a0%"), "avancée de 10 pages");
+        find(By.text("90 sur 120"), "avancée de 10 pages");
         find(By.text("Page…"), "Page…").click();
         UiObject2 field = find(By.res(c.getPackageName(), "value"), "champ de page");
         shot("3-page");
         field.setText("101");
         find(By.text("Enregistrer"), "Enregistrer").click();
-        find(By.text("Page 101 sur 120, 84\u00a0%"), "page entrée");
+        find(By.text("101 sur 120"), "page entrée");
 
         // La flèche passe au second livre, suivi en pourcentage.
         find(By.desc("Livre suivant"), "flèche").click();
@@ -86,11 +89,11 @@ public class WidgetTest {
         find(By.text("45\u00a0%"), "avancée de 5 %");
         shot("4-second-livre");
         find(By.desc("Livre suivant"), "flèche").click();
-        find(By.text("Page 101 sur 120, 84\u00a0%"), "retour au premier livre");
+        find(By.text("101 sur 120"), "retour au premier livre");
 
         // Dernière page : le widget mène à la note.
         find(By.text("+10"), "+10").click();
-        find(By.text("Page 111 sur 120, 93\u00a0%"), "111").getParent();
+        find(By.text("111 sur 120"), "111").getParent();
         find(By.text("+10"), "+10").click();
         find(By.text("J’ai fini"), "J’ai fini");
         shot("5-fini");

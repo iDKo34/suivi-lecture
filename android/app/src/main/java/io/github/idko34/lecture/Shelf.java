@@ -24,10 +24,8 @@ final class Shelf {
 
         int percent() { return total > 0 ? Math.min(100, Math.round(value * 100f / total)) : 0; }
         boolean done() { return total > 0 && value >= total; }
-        String detail() {
-            if (pct) return value + "\u00a0%";
-            return total > 0 ? "Page " + value + " sur " + total + ", " + percent() + "\u00a0%" : "Page " + value;
-        }
+        String big() { return pct ? value + "\u00a0%" : String.valueOf(value); }
+        String small() { return pct ? "" : total > 0 ? " sur " + total : value > 1 ? " pages" : " page"; }
     }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("shelf", Context.MODE_PRIVATE); }
