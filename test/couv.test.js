@@ -13,7 +13,7 @@ test('reconnaît les éditions du même livre', () => {
   assert.ok(is(zero, 'Star Wars - Republic commando - tome 01 : Contact zéro'));
   assert.ok(is(thrawn, 'Star Wars - numéro 174 Thrawn Trahison'));
   assert.ok(is({ ...zero, title: 'Ordre 66', volume: 4 }, 'Star Wars Republic Commando - Tome 4 Ordre 66'));
-  assert.ok(is(dream, 'Dreamland T03')); assert.ok(is(dream, 'Dreamland Dreamland', 3));
+  assert.ok(is(dream, 'Dreamland T03')); assert.ok(is(dream, 'Dreamland 3')); assert.ok(!is(dream, 'Dreamland 13')); assert.ok(is(dream, 'Dreamland Dreamland', 3));
 });
 test('écarte les autres tomes et les coffrets', () => {
   assert.ok(!is(hp, 'Harry Potter et la chambre des secrets'));

@@ -1020,7 +1020,7 @@ async function findCoversFor(b, q) {
   };
   let failed = 0;
   try { failed = await findCovers(b, q, add); } catch { say('Les catalogues ne répondent pas. Réessaie dans un moment, ou prends le livre en photo.'); return; }
-  const late = failed ? ' Un catalogue n’a pas répondu : réessaie plus tard pour en voir plus.' : '';
+  const late = failed && !boxes.true.children.length ? ' Un catalogue n’a pas répondu : réessaie plus tard pour en voir plus.' : '';
   say((left() ? 'Touche la bonne couverture.' : 'Aucune couverture trouvée. Essaie un autre titre, ou prends le livre en photo.') + late);
 }
 /** Retire de la grille une image absente ou vide. */

@@ -1,7 +1,7 @@
 import { ROMAN, UNIVERSE, UNIVERSE_WORD, cleanBook, guessGenres, guessKind, label, norm, parseTitle, titleParts, tomesFromTitles, validIsbn } from './logic.js';
 import { SERIES } from './series.js';
 import { bookOf, isbn10, isbn13, pickBnf, pickTome, readRecords } from './bnf.js';
-import { coverQueries, sameBook, sharper } from './couv.js';
+import { coverQueries, isBox, sameBook, sharper } from './couv.js';
 
 const FIELDS = 'key,title,author_name,author_alternative_name,cover_i,subject,publisher,first_publish_year,edition_count,number_of_pages_median,series_key,series_name,series_position,editions,editions.title,editions.cover_i,editions.isbn,editions.language,editions.publisher';
 const SUBJECTS = {
@@ -317,7 +317,7 @@ async function googleCovers(q, keep) {
 /** Les éditions d'une œuvre : toutes les françaises, et quelques autres. */
 async function editionCovers(key) {
   const { entries = [] } = await getJson(`https://openlibrary.org${key}/editions.json?limit=500`, {}, 25000);
-  const all = entries.filter((e) => e.covers?.[0] > 0)
+  const all = entries.filter((e) => e.covers?.[0] > 0 && !isBox(e.title))
     .map((e) => ({ title: e.title || '', cover: olCover(e.covers[0]), french: (e.languages || []).some((l) => l.key === '/languages/fre') }));
   return [...all.filter((o) => o.french), ...all.filter((o) => !o.french).slice(0, 9)];
 }
@@ -353,6 +353,11 @@ export async function findCovers(b, q, add) {
   } else {
     const keep = (o) => sameBook(b, o) && (!o.authors?.length || sameAuthor({ author_name: o.authors }, b.authors || []));
     if (validIsbn(b.isbn)) jobs.push(googleCovers(`isbn:${b.isbn}`, keep), openCovers(`isbn:${b.isbn}`, keep));
+    // Google range souvent les mangas et les BD sous « Dreamland T03 », que « tome 3 » ne trouve pas.
+    if (b.series && Number.isInteger(b.volume)) {
+      const who = b.authors?.[0]?.split(' ').pop(); const short = `${plain(b.series)} T${String(b.volume).padStart(2, '0')}`;
+      jobs.push(googleCovers(`intitle:${short}${who ? ` inauthor:${plain(who)}` : ''}`, keep));
+    }
     for (const x of coverQueries(b)) {
       jobs.push(googleCovers(`intitle:${x.title}${x.author ? ` inauthor:${x.author}` : ''}`, keep), openCovers(`${x.title} ${x.author}`.trim(), keep), bnfCovers(x, keep));
     }
