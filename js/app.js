@@ -1,10 +1,10 @@
 import {
-  STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries,
+  STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes,
   recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState,
 } from './logic.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
-import { search, byIsbn, discover, details } from './api.js';
+import { search, byIsbn, discover, details, seriesOf, tomesOf } from './api.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
 import { tint, learn, hex } from './teinte.js';
@@ -99,9 +99,11 @@ function addBook(raw) {
   return full;
 }
 const duplicate = (b, exceptId) => state.books.find((o) => o.id !== exceptId
-  && ((b.isbn && o.isbn === b.isbn) || bookKey(o) === bookKey(b)));
+  && ((b.isbn && o.isbn === b.isbn) || bookKey(o) === bookKey(b)
+    // La série peut n'être connue que d'un côté : le titre et l'auteur suffisent alors.
+    || ((b.volume == null || o.volume == null) && norm(o.title) === norm(b.title) && norm(o.authors[0]) === norm(b.authors[0]))));
 const catalog = () => [...found.items, ...CATALOG];
-const picks = (after) => recommend({ ...state, catalog: catalog() }, { after })
+const picks = (after) => recommend({ ...state, catalog: catalog(), lists: found.series }, { after })
   .map((p) => (p.known || p.item.cover ? p : { ...p, item: { ...p.item, ...found.details[bookKey(p.item)] } }));
 
 /** Va chercher la couverture des livres proposés, une seule fois par livre. */
@@ -115,6 +117,49 @@ async function dressPicks() {
   }));
   if (todo.length) saveFound();
   if (got.some(Boolean) && (sheet.open ? sheet.dataset.kind === 'next' : route().name === '')) repaintPicks();
+}
+
+// ---------- Séries reconnues toutes seules ----------
+/** Va chercher les tomes d'une série, gardés un mois. Renvoie vrai si la liste a changé. */
+const loading = new Map();
+function loadSeries(b, ref = b.ref) {
+  const key = norm(b.series); const had = found.series[key];
+  if (!key || !navigator.onLine) return false;
+  if (had && Date.now() - had.at < (had.tomes.length ? 30 : 2) * DAY) return false;
+  if (!loading.has(key)) {
+    loading.set(key, tomesOf(b, ref || had?.ref).then((list) => {
+      found.series[key] = list.tomes.length || !had ? { at: Date.now(), ...list } : { ...had, at: Date.now() };
+      saveFound(); return true;
+    }).catch(() => false).finally(() => loading.delete(key)));
+  }
+  return loading.get(key);
+}
+/** Garde le nom que porte déjà la série dans tes livres, si c'est la même au catalogue. */
+function sameName(r) {
+  const key = r.ref && Object.keys(found.series).find((k) => found.series[k].ref === r.ref);
+  const mine = key && state.books.find((b) => norm(b.series) === key);
+  return mine ? { ...r, series: mine.series } : r;
+}
+/** Complète la série des livres déjà là, une seule fois par livre, puis la liste des tomes. */
+let tidying = false;
+async function tidySeries() {
+  if (tidying || !navigator.onLine) return;
+  tidying = true; let news = false;
+  try {
+    for (const { id } of state.books.filter((b) => !b.series && !found.looked[bookKey(b)])) {
+      const asked = get(id); if (!asked || asked.series) continue;
+      const r = await seriesOf(asked); const i = state.books.findIndex((b) => b.id === id);
+      found.looked[bookKey(asked)] = 1; saveFound();
+      if (!r || i < 0 || state.books[i].series || state.books[i].title !== asked.title) continue;
+      const { series, volume, ref, title } = sameName(r);
+      if (state.books.some((b) => bookKey(b) === bookKey({ series, volume }))) continue;
+      // `updatedAt` ne bouge pas : ce n'est pas une lecture.
+      state.books[i] = { ...state.books[i], series, volume, ...(title ? { title } : {}) }; commit(); news = true;
+      await loadSeries(state.books[i], ref);
+    }
+    for (const s of seriesMap(state.books).values()) news = await loadSeries(s.books.find((b) => b.title !== label(b)) || s.books[0]) || news;
+  } catch { /* catalogue injoignable : on reprendra au prochain passage */ } finally { tidying = false; }
+  if (news && route().name === '' && !sheet.open) render();
 }
 
 let finding = false;
@@ -222,10 +267,11 @@ function line(b) {
 }
 /** Un livre vu par la tranche : largeur selon les pages, hauteur selon le type, pointillés s'il reste à acheter. */
 const TALL = { roman: 142, manga: 130, comic: 150, bd: 156 };
-function spine(b) {
+function spine(b, link = true) {
   const w = Math.round(Math.min(60, Math.max(42, 34 + (b.pages || 200) / 22)));
   const name = b.series && b.volume != null ? b.series : label(b);
   const says = [label(b), STATUSES[b.status].toLowerCase(), b.status === 'encours' && `${progress(b)} %`, !b.owned && 'à acheter'].filter(Boolean).join(', ');
+  if (!link) return h`<span class="spine" role="img" aria-label="${label(b)}" ${tinted(b)}><span class="body" style="width:${w}px;height:${TALL[b.kind] || 142}px"><span class="name">${name}</span><span class="num">${b.volume}</span></span></span>`;
   return h`<a class="spine ${b.owned ? '' : 'missing'} ${b.status === 'encours' ? 'reading' : ''}" href="#/livre/${b.id}" aria-label="${says}" ${tinted(b)}>
     <span class="body" style="width:${w}px;height:${TALL[b.kind] || 142}px"><span class="name">${name}</span>${b.volume != null && b.series ? h`<span class="num">${b.volume}</span>` : ''}</span></a>`;
 }
@@ -257,10 +303,47 @@ function library() {
 function seriesBlock(b) {
   if (!b.series || b.volume == null) return '';
   const key = norm(b.series); const s = seriesMap(state.books).get(key); const total = state.totals[key];
-  const read = s.books.filter((o) => o.status === 'lu').length; const next = nextInSeries(s, state.totals);
+  const read = s.books.filter((o) => o.status === 'lu').length; const next = nextInSeries(s, state.totals, found.series);
+  const list = found.series[key]; const ghosts = missingTomes(s.books, list).filter((t) => !total || t.volume <= total);
+  if (next && !next.known && !ghosts.some((t) => t.volume === next.item.volume)) ghosts.push({ volume: next.item.volume, title: '' });
+  const all = [...s.books, ...ghosts].sort((x, y) => x.volume - y.volume);
   return h`<section><div class="head"><div><h2>La série</h2><p class="small soft">${total ? `${read} lus sur ${total} tomes` : n2(read, 'tome lu', 'tomes lus')}</p></div>
     <button class="btn quiet" data-act="series" data-v="${key}">Gérer</button></div>
-    ${shelf(h`${s.books.map(spine)}${next && !next.known ? h`<button type="button" class="spine missing" data-act="next-volume" data-v="${key}" aria-label="Ajouter le tome ${next.item.volume}"><span class="body" style="width:44px;height:${TALL[b.kind] || 142}px"><span class="name">Ajouter</span><span class="num">${next.item.volume}</span></span></button>` : ''}`)}</section>`;
+    ${shelf(all.map((t) => (t.id ? spine(t) : ghost(t, b.kind, key, b.series))))}
+    ${ghosts.length ? h`<p class="small soft" style="margin-top:10px">En pointillés : les tomes que tu n’as pas. Touche un tome pour l’ajouter.</p>` : ''}</section>`;
+}
+/** La place d'un tome absent de l'appli ; sans `key`, il est seulement montré. */
+function ghost(t, kind, key, series = '') {
+  // « Harry Potter et la chambre des secrets » : sur une tranche étroite, seule la fin distingue les tomes.
+  const short = series && t.title.startsWith(`${series} `) ? t.title.slice(series.length + 1) : t.title;
+  const body = h`<span class="body" style="width:44px;height:${TALL[kind] || 142}px"><span class="name">${short || (key ? 'Ajouter' : 'Tome')}</span><span class="num">${t.volume}</span></span>`;
+  return key ? h`<button type="button" class="spine missing" data-act="add-tome" data-v="${key}#${t.volume}" aria-label="Ajouter le tome ${t.volume}${t.title ? ` : ${t.title}` : ''}">${body}</button>`
+    : h`<span class="spine missing" role="img" aria-label="Tome ${t.volume}${t.title ? ` : ${t.title}` : ''}">${body}</span>`;
+}
+/** Dans le formulaire d'ajout : la série reconnue et ses tomes. */
+function draftSeries() {
+  const d = ui.draft; const key = norm(d?.series); const list = found.series[key];
+  if (!list?.tomes.length) return '';
+  const own = state.books.filter((b) => norm(b.series) === key && b.volume != null && b.id !== d.id);
+  const volume = Number(d.volume) || null;
+  const mine = volume && !own.some((b) => b.volume === volume) ? [cleanBook({ ...d, volume })] : [];
+  const all = [...own, ...mine, ...missingTomes([...own, ...mine], list)].sort((x, y) => x.volume - y.volume);
+  return h`<p class="lab">La série : ${n2(list.tomes.length, 'tome trouvé', 'tomes trouvés')}</p>
+    ${shelf(all.map((t) => (t.id ? spine(t, false) : ghost(t, d.kind, '', d.series))))}
+    <p class="small soft" style="margin-top:8px">En pointillés : les tomes que tu n’as pas. Seul le livre de cette fiche sera ajouté.</p>`;
+}
+/** Remplit la série du livre qu'on ajoute, sans toucher à ce qui est déjà saisi. */
+async function fillSeries(d) {
+  const paint = () => { const el = $('#d-series'); if (el && ui.draft === d) { el.innerHTML = put(draftSeries()); learnTints(); } };
+  try {
+    if (!d.series && d.title && !d.id && navigator.onLine) {
+      const r = await seriesOf({ title: d.title, authors: d.authors });
+      if (ui.draft !== d || d.series || !r) return;
+      const { series, volume, ref } = sameName(r); Object.assign(d, { series, volume, ref, auto: true });
+      const f = $('#book'); if (f) { f.series.value = series; f.volume.value = volume; }
+    }
+    if (d.series) { paint(); if (await loadSeries({ ...d, volume: Number(d.volume) || null })) paint(); }
+  } catch { /* hors ligne : la série se remplira plus tard */ }
 }
 
 function add() {
@@ -275,6 +358,7 @@ function results() {
   if (!ui.results) return '';
   if (!ui.results.length) return h`<div class="card top"><p>Aucun livre trouvé pour « ${ui.searching} ».</p><button class="btn top" data-act="manual">Saisir à la main</button></div>`;
   return h`<section>${ui.results.map((b, i) => h`<button class="item" data-act="choose" data-v="${i}">${cover(b)}<div><h3>${label(b)}</h3>
+    ${b.series && b.title !== label(b) ? h`<p class="small">${b.title}</p>` : ''}
     <p class="small soft">${b.authors.join(', ') || 'Auteur inconnu'}</p><p class="small soft">${KINDS[b.kind]}${b.pages ? `, ${b.pages} pages` : ''}${duplicate(b) ? ', déjà dans tes livres' : ''}</p></div></button>`)}</section>`;
 }
 async function runSearch(q) {
@@ -306,8 +390,9 @@ async function lookup(isbn) {
 
 // ---------- Fiche : formulaire ----------
 function openForm(raw, id) {
-  ui.draft = { status: 'alire', format: 'papier', owned: true, kind: 'roman', genres: [], authors: [], rating: 0, ...raw, id };
+  ui.draft = { status: 'alire', format: 'papier', owned: true, kind: 'roman', genres: [], authors: [], rating: 0, ...sameName(raw), id };
   go(`fiche${id ? `/${id}` : ''}`);
+  fillSeries(ui.draft);
 }
 function form() {
   const d = ui.draft;
@@ -318,6 +403,7 @@ function form() {
     <label class="f">Auteurs, séparés par des virgules<input name="authors" value="${(d.authors || []).join(', ')}" autocomplete="off"></label>
     <div class="three"><label class="f">Série<input name="series" value="${d.series}" list="series" autocomplete="off"></label><label class="f">Tome<input name="volume" inputmode="decimal" value="${d.volume}"></label></div>
     <datalist id="series">${[...new Set(state.books.map((b) => b.series).filter(Boolean))].map((s) => h`<option value="${s}">`)}</datalist>
+    <div id="d-series" aria-live="polite">${draftSeries()}</div>
     ${!d.id && h`<div><p class="lab">Où en es-tu ?</p><div class="chips">${Object.entries(STATUSES).map(([k, t]) => chip('d-status', k, t, d.status === k))}</div></div>`}
     <div id="d-rating" ${d.id || !['lu', 'abandonne'].includes(d.status) ? h`hidden` : ''}><p class="lab">Ta note</p>${starPicker(d.rating)}</div>
     <div id="d-finished" ${d.status !== 'lu' ? h`hidden` : ''}><label class="f">Fini le, si tu t’en souviens<input type="date" name="finished" max="${isoDay(Date.now())}" value="${d.finished ?? (d.finishedAt ? isoDay(d.finishedAt) : '')}"></label>
@@ -338,6 +424,8 @@ function submitForm(el) {
   const keep = d.finishedAt && data.finished === isoDay(d.finishedAt);
   const finishedAt = keep ? d.finishedAt : data.finished ? new Date(`${data.finished}T12:00`).getTime() : null;
   const book = cleanBook({ ...old, ...d, ...data, finishedAt: (old || d).status === 'lu' ? finishedAt : null, ...(old ? { status: old.status, rating: old.rating } : {}) });
+  // Une série effacée à la main ne revient pas toute seule.
+  if (!book.series && (d.auto || d.ref || old?.series)) { found.looked[bookKey(book)] = 1; saveFound(); }
   const dup = duplicate(book, d.id);
   if (dup && !d.id) { toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${dup.id}`); return; }
   if (old) { update(old.id, book); go(`livre/${old.id}`); toast('Fiche enregistrée.'); return; }
@@ -363,7 +451,7 @@ function book(id) {
       <div class="pair top"><button class="btn main" data-act="progress" data-v="${id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${id}">J’ai fini</button></div></section>`}
     <section><h2>Ma note</h2>${starPicker(b.rating)}</section>
     <section><label class="f" for="review">Mon avis</label><textarea id="review" style="margin-top:6px" placeholder="Ce que tu en retiens">${b.review}</textarea></section>
-    ${seriesBlock(b)}
+    <div id="serie">${seriesBlock(b)}</div>
     <section class="two"><div><h2 style="margin-bottom:12px">Format</h2><div class="chips">${chip('format', 'papier', 'Papier', b.format === 'papier')}${chip('format', 'epub', 'Epub', b.format === 'epub')}</div></div>
       <div><h2 style="margin-bottom:12px">Possession</h2><div class="chips">${chip('owned', '1', 'Possédé', b.owned)}${chip('owned', '0', 'À acheter', !b.owned)}</div></div></section>
     <section><button class="btn quiet danger" style="margin-left:-10px" data-act="delete" data-v="${id}">Supprimer ce livre</button></section>`;
@@ -475,7 +563,7 @@ async function foundIsbn(isbn) {
 }
 
 function seriesSheet(key) {
-  const s = seriesMap(state.books).get(key); const n = nextInSeries(s, state.totals);
+  const s = seriesMap(state.books).get(key); const n = nextInSeries(s, state.totals, found.series);
   openSheet(h`<form id="total" data-key="${key}" class="stack"><h2>${s.name}</h2>
     <label class="f">Nombre de tomes, si la série est terminée<input name="total" inputmode="numeric" value="${state.totals[key]}"></label>
     <p class="small soft">L’appli arrête de proposer une suite après le dernier tome.</p>
@@ -559,7 +647,8 @@ const ACTIONS = {
     toast('Écarté pour 30 jours.', () => { delete state.dismissed[k]; commit(); repaintPicks(); });
   },
   undismiss: () => { state.dismissed = {}; commit(); render(); toast('Tous les livres peuvent revenir.'); },
-  'next-volume': (v) => { const n = nextInSeries(seriesMap(state.books).get(v), state.totals); if (sheet.open) closeSheet(); openForm({ ...n.item, title: '' }); },
+  'next-volume': (v) => { const n = nextInSeries(seriesMap(state.books).get(v), state.totals, found.series); if (sheet.open) closeSheet(); openForm(n.item); },
+  'add-tome': (v) => { const [key, volume] = v.split('#'); const s = seriesMap(state.books).get(key); openForm(tomeItem(s.name, Number(volume), s.books[0], found.series[key])); },
   delete: (v) => {
     const i = state.books.findIndex((b) => b.id === v); const [b] = state.books.splice(i, 1); commit(); go('livres');
     toast(`${label(b)} est supprimé.`, () => { state.books.splice(i, 0, b); commit(); render(); });
@@ -595,6 +684,10 @@ document.addEventListener('input', (e) => {
   if (t.id === 'time' && t.value) { state.reminder.time = t.value; commit(); }
   // Garde la saisie si la page est redessinée.
   if (t.closest?.('#book') && t.name) ui.draft[t.name] = t.name === 'authors' ? t.value.split(',').map((s) => s.trim()) : t.value;
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.closest?.('#book') && ['series', 'volume'].includes(e.target.name) && ui.draft) { delete ui.draft.ref; $('#d-series').innerHTML = put(draftSeries()); fillSeries(ui.draft); }
 });
 
 // ---------- Couleurs ----------
@@ -640,7 +733,12 @@ function render() {
   $('#tabs').innerHTML = put(TABS.map(([p, i, t]) => h`<a href="#/${p}" ${tab === p ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`));
   dressPage(name, id);
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
-  if (name === '') { refreshFound(); dressPicks(); }
+  if (name === '') { refreshFound(); dressPicks(); tidySeries(); }
+  const shown = name === 'livre' && get(id);
+  if (shown?.series && shown.volume != null) {
+    // Seul le bloc de la série est repeint : un avis en cours de saisie est gardé.
+    Promise.resolve(loadSeries(shown)).then((news) => { const el = $('#serie'); if (news && el && route().id === id && get(id)) { el.innerHTML = put(seriesBlock(get(id))); learnTints(); } });
+  }
 }
 addEventListener('hashchange', () => {
   if (location.hash === last) return; // déjà affiché, par exemple au retour depuis le widget
