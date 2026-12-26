@@ -4,7 +4,7 @@ on:
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,9 +18,6 @@ jobs:
       - name: Fabriquer
         working-directory: android
         run: gradle --no-daemon assembleRelease assembleDebug assembleDebugAndroidTest lintRelease
-      # L'APK sort sans signature : la clé n'est pas confiée au dépôt.
-      - uses: actions/upload-artifact@v4
-        with: { name: apk, path: android/app/build/outputs/apk/release/*.apk }
       - name: Autoriser KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -34,6 +31,14 @@ jobs:
           profile: pixel_6
           working-directory: android
           script: bash essai.sh
-      - uses: actions/upload-artifact@v4
+      # Résultat du dernier passage, sur une branche à part qui ne garde pas d'historique.
+      - name: Déposer l'APK non signé et les captures
         if: always()
-        with: { name: captures, path: android/captures, if-no-files-found: ignore }
+        run: |
+          mkdir -p /tmp/sorties && cd /tmp/sorties
+          cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/release/*.apk . || true
+          cp -r "$GITHUB_WORKSPACE"/android/captures "$GITHUB_WORKSPACE"/android/resultat.txt . || true
+          echo "$GITHUB_SHA" > commit.txt
+          git init -q -b sorties && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Sorties de ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" sorties

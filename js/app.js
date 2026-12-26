@@ -564,7 +564,9 @@ function render() {
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
   if (name === '') { refreshFound(); dressPicks(); }
 }
-addEventListener('hashchange', () => { if (sheet.open) closeSheet(); if (route().name !== 'fiche') ui.draft = null; render(); });
+addEventListener('hashchange', () => {
+  if (location.hash === last) return; // déjà affiché, par exemple au retour depuis le widget
+  if (sheet.open) closeSheet(); if (route().name !== 'fiche') ui.draft = null; render(); });
 // Une autre fenêtre de l'appli a enregistré : on reprend sa version pour ne pas l'écraser.
 addEventListener('storage', (e) => { if (e.key === 'lecture:v1' && e.newValue) { try { Object.assign(state, emptyState(), readBackup(e.newValue)); render(); } catch { /* ignoré */ } } });
 // Appelées par l'appli Android : retour au premier plan, et bouton Retour.
