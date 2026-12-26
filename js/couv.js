@@ -4,7 +4,7 @@ import { UNIVERSE_WORD, label, norm, parseTitle } from './logic.js';
 
 const SMALL = new Set(['les', 'des', 'une', 'aux', 'est', 'sur', 'par', 'the', 'and', 'tome', 'livre', 'vol', 'volume']);
 const words = (s) => norm(s).split(' ').filter((w) => (w.length > 2 || /^\d+$/.test(w)) && !SMALL.has(w));
-const BOX = /\b(?:coffret|integrale|trilogie|bundle|box ?set|prepack|collection complete)\b/;
+const BOX = /\b(?:coffret|integrale|trilogie|bundle|box(?:ed)? ?set|prepack|collection complete)\b/;
 
 const plain = (q) => String(q ?? '').replace(/[":()[\]{}^~*?\\/+!&|–—-]/g, ' ').replace(/\s+/g, ' ').trim();
 const surname = (b) => plain((b.authors?.[0] || '').split(' ').pop());
@@ -15,6 +15,9 @@ function ownWords(b) {
   const series = new Set([...words(b.series), String(b.volume ?? '')]);
   return all.filter((w) => !series.has(w));
 }
+
+/** Vrai pour un coffret ou une intégrale : sa couverture n'est pas celle du tome. */
+export const isBox = (title) => BOX.test(norm(title));
 
 /** Ce qu'il faut demander aux catalogues : [{ title, author }], du plus précis au plus large. */
 export function coverQueries(b) {
@@ -38,7 +41,7 @@ export function sameBook(b, found) {
   // Une autre série du même univers porte plus de mots : « Thrawn : L'Ascendance, tome 2 » n'est pas « Thrawn, tome 2 ».
   const name = words(p.volume != null ? p.series.replace(UNIVERSE_WORD, '') : b.series);
   if (volume != null) return volume === b.volume && name.every((w) => series.includes(w));
-  return b.volume === 1 && text === norm(b.series);
+  return text === `${norm(b.series)} ${b.volume}` || (b.volume === 1 && text === norm(b.series));
 }
 
 /** La couverture de Google en 400 points de large au lieu de 128. */
