@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dominant, shades } from '../js/teinte.js';
+import { dominant, shades, hex } from '../js/teinte.js';
 
 const px = (...runs) => runs.flatMap(([n, r, g, b]) => Array.from({ length: n }, () => [r, g, b, 255]).flat());
 
@@ -25,4 +25,9 @@ test('le texte reste lisible sur toutes les teintes', () => {
     for (const [bg, fg] of [[t.deep, 1], [t.spine, 1], [t.deep, lum(t.pale)], [t.light, lum(t.on)]]) assert.ok(ratio(lum(bg), fg) >= 4.5, `${h} ${s} ${bg}`);
     assert.ok(ratio(lum(t.light), lum('0 0 11%')) >= 4.5);
   }
+});
+test('couleurs en hexadécimal pour le widget', () => {
+  assert.equal(hex('hsl(0 100% 50%)'), '#ff0000');
+  assert.equal(hex('hsl(210 50% 40%)'), '#336699');
+  assert.equal(hex('hsl(220 0% 0%)'), '#000000');
 });
