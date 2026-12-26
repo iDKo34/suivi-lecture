@@ -26,4 +26,6 @@ Aucune étape de construction.
 
 `android/` contient une petite appli qui affiche la version en ligne et ajoute un widget « Livre en cours ». Une mise à jour du site suffit pour l'appli ; seul un changement dans `android/` demande un nouvel APK (augmenter `versionCode`).
 
+APK signé à installer : [lecture.apk](https://idko34.github.io/suivi-lecture/lecture.apk).
+
 La page web reste la référence. À chaque enregistrement elle publie les livres en cours au widget (`js/native.js`), et reprend à l'ouverture les avancées faites depuis l'écran d'accueil. GitHub Actions fabrique l'APK non signé et teste le widget sur un téléphone simulé. La clé de signature n'est pas dans ce dépôt.
