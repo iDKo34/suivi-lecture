@@ -53,6 +53,22 @@ public class WidgetTest {
         throw new AssertionError("Jamais vrai : " + code);
     }
 
+    /** L'icône telle qu'Android la découpe, puis sa version à une couleur pour les icônes à thème. */
+    @Test public void icone() throws Exception {
+        android.graphics.drawable.AdaptiveIconDrawable icon = (android.graphics.drawable.AdaptiveIconDrawable) c.getPackageManager().getApplicationIcon(c.getPackageName());
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(864, 432, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas k = new android.graphics.Canvas(b);
+        icon.setBounds(0, 0, 432, 432);
+        icon.draw(k);
+        assertEquals("le marque-page", 0xFFFFE3AC, b.getPixel(270, 150));
+        android.graphics.drawable.Drawable mono = icon.getMonochrome();
+        assertNotNull("icône à thème", mono);
+        mono.setBounds(432, 0, 864, 432);
+        mono.setTint(0xFF41392F);
+        mono.draw(k);
+        try (java.io.OutputStream out = new java.io.FileOutputStream(new File(c.getExternalFilesDir(null), "0-icone.png"))) { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); }
+    }
+
     /** La clé Google Books n'est acceptée que depuis l'adresse complète de l'appli : le WebView doit bien l'envoyer. */
     @Test public void googleBooksAccepteLaCle() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
