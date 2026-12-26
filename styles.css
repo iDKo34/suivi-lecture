@@ -68,7 +68,6 @@ form .row .btn, form.row .btn { white-space: nowrap; flex: none; }
 .pick .btn.quiet { padding-inline: 8px; }
 
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
-.chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin-inline: -18px; padding-inline: 18px; scrollbar-width: none; }
 .chip { min-height: 44px; min-width: 52px; flex: none; padding: 8px 14px; border-radius: 22px; background: var(--card); color: var(--soft); white-space: nowrap; font-size: .92rem; }
 .chip[aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 580; }
 form .chip, .card .chip, dialog .chip { background: var(--raised); }
@@ -172,15 +171,22 @@ details summary { cursor: pointer; min-height: 44px; display: flex; align-items:
 .switch { display: flex; padding: 3px; border-radius: 24px; background: var(--card); }
 .switch button { min-height: 42px; padding: 0 12px; border-radius: 21px; font-size: .84rem; color: var(--soft); }
 .switch button[aria-pressed=true] { background: var(--raised); color: var(--ink); font-weight: 650; }
-.shelf { margin-inline: -18px; border-bottom: 9px solid #3a3a40; }
-.rail { display: flex; align-items: flex-end; gap: 2px; padding: 12px 18px 0; overflow-x: auto; scrollbar-width: none; }
-.spine { position: relative; flex: none; padding: 0; color: #fff; text-decoration: none; }
+/* Chaque rangée fait 177 px : 168 pour les livres, 9 pour la planche, dessinée en fond. */
+.shelf { margin-inline: -18px; }
+.rail { display: flex; flex-wrap: wrap; column-gap: 2px; padding: 0 18px; background: repeating-linear-gradient(transparent 0 168px, #3a3a40 168px 177px); }
+.spine { position: relative; flex: none; display: flex; align-items: flex-end; height: 168px; margin-bottom: 9px; padding: 0; color: #fff; text-decoration: none; }
 .spine .body { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px; padding: 12px 0 8px; border-radius: 3px 3px 0 0; background: var(--spine); box-shadow: inset -3px 0 0 rgb(0 0 0 / .2), inset 3px 0 0 rgb(255 255 255 / .07); font: 600 1.18rem/1 "Barlow Condensed", Figtree, sans-serif; }
 .spine .name { writing-mode: vertical-rl; flex: 0 1 auto; min-height: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spine .num { flex: none; }
 .spine.missing .body { background: none; box-shadow: none; border: 2px dashed #7c7c84; border-bottom: 0; color: #c9c9ce; }
-.spine.reading::before { content: ""; position: absolute; top: -9px; right: 9px; width: 9px; height: 9px; background: var(--light); }
+.spine.reading .body { position: relative; } .spine.reading .body::before { content: ""; position: absolute; top: -9px; right: 9px; width: 9px; height: 9px; background: var(--light); }
 .spine:focus-visible { outline-offset: -2px; z-index: 1; }
+/* Longue série : un numéro par tome */
+.nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
+.nums > * { display: grid; place-items: center; height: 46px; padding: 0; border: 2px solid transparent; border-radius: 10px; background: var(--raised); color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; text-decoration: none; }
+.nums .lu { background: var(--spine); color: #fff; }
+.nums .missing { background: none; border: 2px dashed #7c7c84; color: #c9c9ce; } .nums .lu.missing { background: var(--spine); }
+.nums .here { border: 2px solid var(--accent); }
 @media (max-width: 350px) { .tabs a { font-size: .68rem; } .cover.big { width: 108px; } .pair .btn { padding-inline: 10px; } }
 @media (prefers-reduced-motion: no-preference) { dialog[open] { animation: up .18s ease-out; } @keyframes up { from { transform: translateY(24px); opacity: 0; } } }
 
