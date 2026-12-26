@@ -64,6 +64,15 @@ test('série de cent tomes : seuls les voisins sont montrés', () => {
   const v = L.missingTomes([mk({ series: 'One Piece', volume: 50 })], { tomes }).map((t) => t.volume);
   assert.equal(v[0], 47); assert.equal(v.at(-1), 60); assert.ok(!v.includes(50));
 });
+test('série sans numéros, reconnue par les titres', () => {
+  const w = (title, year, editions = 10) => ({ title, year, editions });
+  const zahn = [w('Star Wars - Thrawn', 2017), w('Star Wars - Thrawn - Treason', 2019), w('Star Wars - Thrawn - Alliances', 2018), w('Thrawn', 2024, 2),
+    w('Star Wars - Thrawn Ascendancy - Chaos Rising', 2020), w('Star Wars - Thrawn Ascendancy - Greater Good', 2020), w('Thrawn Trilogy Boxed Set', 2022)];
+  assert.deepEqual(L.tomesFromTitles('Thrawn', zahn).map((t) => `${t.volume} ${t.title}`), ['1 Thrawn', '2 Alliances', '3 Treason']);
+  assert.deepEqual(L.tomesFromTitles('Thrawn Ascendancy', zahn), [], 'même année : ordre inconnu');
+  assert.deepEqual(L.tomesFromTitles('Sapiens', [w('Sapiens', 2011), w('Sapiens : le jeu', 2020, 1)]), []);
+  assert.deepEqual(L.titleParts('Star Wars : Thrawn'), ['Thrawn']); assert.deepEqual(L.titleParts('Star Wars'), ['Star Wars']);
+});
 test('trois choix de sources différentes, chacun avec sa raison', () => {
   const books = [
     mk({ title: 'Dune', authors: ['Frank Herbert'], genres: ['Science-fiction'], status: 'lu', rating: 5, finishedAt: NOW }),

@@ -121,14 +121,15 @@ async function dressPicks() {
 
 // ---------- Séries reconnues toutes seules ----------
 /** Va chercher les tomes d'une série, gardés un mois. Renvoie vrai si la liste a changé. */
+const SEARCH = 2; // à augmenter quand la recherche de séries progresse : les échecs passés sont retentés
 const loading = new Map();
 function loadSeries(b, ref = b.ref) {
   const key = norm(b.series); const had = found.series[key];
   if (!key || !navigator.onLine) return false;
-  if (had && Date.now() - had.at < (had.tomes.length ? 30 : 2) * DAY) return false;
+  if (had && (had.tomes.length || had.v === SEARCH) && Date.now() - had.at < (had.tomes.length ? 30 : 2) * DAY) return false;
   if (!loading.has(key)) {
     loading.set(key, tomesOf(b, ref || had?.ref).then((list) => {
-      found.series[key] = list.tomes.length || !had ? { at: Date.now(), ...list } : { ...had, at: Date.now() };
+      found.series[key] = list.tomes.length || !had ? { at: Date.now(), v: SEARCH, ...list } : { ...had, v: SEARCH, at: Date.now() };
       saveFound(); return true;
     }).catch(() => false).finally(() => loading.delete(key)));
   }
@@ -146,10 +147,10 @@ async function tidySeries() {
   if (tidying || !navigator.onLine) return;
   tidying = true; let news = false;
   try {
-    for (const { id } of state.books.filter((b) => !b.series && !found.looked[bookKey(b)])) {
+    for (const { id } of state.books.filter((b) => !b.series && !(found.looked[bookKey(b)] >= SEARCH))) {
       const asked = get(id); if (!asked || asked.series) continue;
       const r = await seriesOf(asked); const i = state.books.findIndex((b) => b.id === id);
-      found.looked[bookKey(asked)] = 1; saveFound();
+      found.looked[bookKey(asked)] = SEARCH; saveFound();
       if (!r || i < 0 || state.books[i].series || state.books[i].title !== asked.title) continue;
       const { series, volume, ref, title } = sameName(r);
       if (state.books.some((b) => bookKey(b) === bookKey({ series, volume }))) continue;
@@ -425,7 +426,7 @@ function submitForm(el) {
   const finishedAt = keep ? d.finishedAt : data.finished ? new Date(`${data.finished}T12:00`).getTime() : null;
   const book = cleanBook({ ...old, ...d, ...data, finishedAt: (old || d).status === 'lu' ? finishedAt : null, ...(old ? { status: old.status, rating: old.rating } : {}) });
   // Une série effacée à la main ne revient pas toute seule.
-  if (!book.series && (d.auto || d.ref || old?.series)) { found.looked[bookKey(book)] = 1; saveFound(); }
+  if (!book.series && (d.auto || d.ref || old?.series)) { found.looked[bookKey(book)] = 1e9; saveFound(); }
   const dup = duplicate(book, d.id);
   if (dup && !d.id) { toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${dup.id}`); return; }
   if (old) { update(old.id, book); go(`livre/${old.id}`); toast('Fiche enregistrée.'); return; }
