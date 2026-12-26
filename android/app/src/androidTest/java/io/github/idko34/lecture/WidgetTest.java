@@ -87,6 +87,7 @@ public class WidgetTest {
         Thread.sleep(3000);
         d.pressHome();
         find(By.text("80 sur 120"), "progression sur le widget");
+        find(By.text("67\u00a0%"), "pourcentage à côté des pages");
         Thread.sleep(3000);
         shot("2-widget");
         find(By.text("+10"), "+10").click();
@@ -100,6 +101,7 @@ public class WidgetTest {
         for (int i = 0; i < 20 && Shelf.current(c).value != 101; i++) Thread.sleep(250);
         assertEquals("la page entrée est enregistrée", 101, Shelf.current(c).value);
         find(By.text("101 sur 120"), "page entrée");
+        find(By.text("84\u00a0%"), "pourcentage mis à jour");
 
         // La flèche passe au second livre, suivi en pourcentage.
         find(By.desc("Livre suivant"), "flèche").click();
