@@ -180,7 +180,7 @@ public class WidgetTest {
         js(a, "LectureNative.tryReminder(); 0");
         d.pressHome();
         d.openNotification();
-        UiObject2 n = find(By.textStartsWith("Thrawn").textContains("il te reste 40 pages."), "la notification");
+        UiObject2 n = find(By.text("Il te reste 40 pages."), "la notification");
         Thread.sleep(1500);
         shot("12-rappel");
         n.click();

@@ -44,5 +44,5 @@ for i in $(seq 30); do adb shell dumpsys notification --noredact | grep -A40 'No
 adb shell date
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; adb shell cmd statusbar expand-notifications; sleep 4
 adb exec-out screencap -p > captures/13-rappel-apres-redemarrage.png
-grep 'il te reste' captures/rappel-notification.txt || { echo "Rappel : pas de notification à l'heure dite"; exit 1; }
+grep 'Il te reste' captures/rappel-notification.txt || { echo "Rappel : pas de notification à l'heure dite"; exit 1; }
 alarme || { echo "Rappel : le suivant n'est pas programmé"; exit 1; }

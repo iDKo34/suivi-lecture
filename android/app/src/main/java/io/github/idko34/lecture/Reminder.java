@@ -85,12 +85,12 @@ public class Reminder extends BroadcastReceiver {
         else m.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring);
     }
 
-    static String text(Shelf.Book b) {
-        if (b == null) return "Aucun livre en cours. Touche pour en choisir un.";
-        if (b.done()) return b.title + " : tu es à la dernière page.";
-        if (b.total <= 0) return b.title + (b.value > 0 ? " : tu en es à la page " + b.value + "." : " t’attend.");
+    private static String text(Shelf.Book b) {
+        if (b == null) return "Choisis ton prochain livre.";
+        if (b.done()) return "Tu es à la dernière page.";
+        if (b.total <= 0) return b.value > 0 ? "Tu en es à la page " + b.value + "." : "Il t’attend.";
         int left = b.total - b.value;
-        return b.title + " : il te reste " + left + (b.pct ? "\u00a0%." : left > 1 ? " pages." : " page.");
+        return "Il te reste " + left + (b.pct ? "\u00a0%." : left > 1 ? " pages." : " page.");
     }
 
     @SuppressLint("MissingPermission") // sans autorisation, Android ignore l'envoi
@@ -98,18 +98,17 @@ public class Reminder extends BroadcastReceiver {
         NotificationManager m = c.getSystemService(NotificationManager.class);
         m.createNotificationChannel(new NotificationChannel(CHANNEL, c.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH));
         Shelf.Book b = Shelf.current(c);
-        String text = text(b);
         Notification.Builder n = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(c.getString(R.string.reminder_title))
-                .setContentText(text)
-                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentTitle(b == null ? c.getString(R.string.reminder_title) : b.title)
+                .setContentText(text(b))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setContentIntent(BookWidget.open(c, b == null ? "" : "livre/" + b.id))
                 .setAutoCancel(true);
         if (b != null) {
             Bitmap cover = Covers.cached(c, b.cover);
-            n.setColor(b.deep).setLargeIcon(cover != null ? cover : Covers.drawn(b.title, b.light, b.on));
+            n.setColor(b.deep);
+            if (cover != null) n.setLargeIcon(cover); // une couverture dessinée répéterait le titre, rogné
         }
         m.notify(1, n.build()); // même numéro : un rappel oublié est remplacé, pas empilé
     }
