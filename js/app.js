@@ -353,11 +353,11 @@ function library() {
   return h`<div class="head"><h1>Mes livres</h1><div class="switch" role="group" aria-label="Affichage">${[['couvertures', 'Couvertures'], ['etageres', 'Étagères']].map(([k, t]) =>
     h`<button type="button" data-act="view" data-v="${k}" aria-pressed="${covers === (k === 'couvertures')}">${t}</button>`)}</div></div>
     <input type="search" id="q" placeholder="Titre, série ou auteur" aria-label="Chercher dans mes livres" value="${ui.q}">
-    <div class="chips scroll" style="margin-top:12px">${filters.map(([k, t]) => chip('filter', k, t, ui.filter === k))}</div>
+    <div class="chips" style="margin-top:12px">${filters.map(([k, t]) => chip('filter', k, t, ui.filter === k))}</div>
     ${Object.entries(SHELVES).map(([k, name]) => {
       const books = list.filter((b) => b.status === k); if (!books.length) return '';
       return h`<section><div class="head"><h2>${name}</h2><span class="small soft">${n2(books.length, 'livre')}</span></div>
-        ${covers ? h`<div class="tiles">${books.map(tileOf)}</div>` : shelf(books.map(spine))}</section>`;
+        ${covers ? h`<div class="tiles">${books.map(tileOf)}</div>` : shelf(books.map((b) => spine(b)))}</section>`;
     })}
     ${!covers && list.some((b) => !b.owned) ? h`<p class="small soft" style="margin-top:14px">En pointillés : les livres à acheter.</p>` : ''}
     ${!list.length && h`<p class="empty">${state.books.length ? 'Aucun livre ne correspond.' : 'Ta bibliothèque est vide.'} <a class="btn" href="#/ajouter" style="margin-top:12px">Ajouter un livre</a></p>`}`;
@@ -372,8 +372,20 @@ function seriesBlock(b) {
   const all = [...s.books, ...ghosts].sort((x, y) => x.volume - y.volume);
   return h`<section><div class="head"><div><h2>La série</h2><p class="small soft">${total ? `${read} lus sur ${total} tomes` : n2(read, 'tome lu', 'tomes lus')}</p></div>
     <button class="btn quiet" data-act="series" data-v="${key}">Gérer</button></div>
-    ${shelf(all.map((t) => (t.id ? spine(t) : ghost(t, b.kind, key, b.series))))}
-    ${ghosts.length ? h`<p class="small soft" style="margin-top:10px">En pointillés : les tomes que tu n’as pas. Touche un tome pour l’ajouter.</p>` : ''}</section>`;
+    ${tomes(all, b.kind, key, b.series, b.id)}
+    ${all.length > MANY ? h`<p class="small soft" style="margin-top:12px">En couleur : les tomes lus.${!ghosts.length && s.books.some((o) => !o.owned) ? ' En pointillés : à acheter.' : ''}</p>` : ''}
+    ${ghosts.length ? h`<p class="small soft" style="margin-top:${all.length > MANY ? 2 : 10}px">En pointillés : les tomes que tu n’as pas. Touche un tome pour l’ajouter.</p>` : ''}</section>`;
+}
+/** Une étagère, ou des numéros quand la série est longue : tout tient en largeur, sans défiler. */
+const MANY = 14;
+const tomes = (all, kind, key, series, here) => (all.length > MANY ? h`<div class="nums">${all.map((t) => number(t, key, here))}</div>`
+  : shelf(all.map((t) => (t.id ? spine(t, !!key) : ghost(t, kind, key, series)))));
+function number(t, key, here) {
+  const name = t.id ? [label(t), STATUSES[t.status].toLowerCase(), !t.owned && 'à acheter'].filter(Boolean).join(', ') : `Tome ${t.volume}${t.title ? ` : ${t.title}` : ''}`;
+  const css = [t.id ? t.status : 'missing', t.id && !t.owned && 'missing', t.id && t.id === here && 'here'].filter(Boolean).join(' ');
+  if (!key) return h`<span class="${css}" role="img" aria-label="${name}" ${t.id ? tinted(t) : ''}>${t.volume}</span>`;
+  return t.id ? h`<a class="${css}" href="#/livre/${t.id}" aria-label="${name}" ${t.id === here ? h`aria-current="true"` : ''} ${tinted(t)}>${t.volume}</a>`
+    : h`<button type="button" class="${css}" data-act="add-tome" data-v="${key}#${t.volume}" aria-label="Ajouter le ${name.replace('Tome', 'tome')}">${t.volume}</button>`;
 }
 /** La place d'un tome absent de l'appli ; sans `key`, il est seulement montré. */
 function ghost(t, kind, key, series = '') {
@@ -392,7 +404,7 @@ function draftSeries() {
   const mine = volume && !own.some((b) => b.volume === volume) ? [cleanBook({ ...d, volume })] : [];
   const all = [...own, ...mine, ...missingTomes([...own, ...mine], list)].sort((x, y) => x.volume - y.volume);
   return h`<p class="lab">La série : ${n2(list.tomes.length, 'tome trouvé', 'tomes trouvés')}</p>
-    ${shelf(all.map((t) => (t.id ? spine(t, false) : ghost(t, d.kind, '', d.series))))}
+    ${tomes(all, d.kind, '', d.series, mine[0]?.id ?? d.id)}
     <p class="small soft" style="margin-top:8px">En pointillés : les tomes que tu n’as pas. Seul le livre de cette fiche sera ajouté.</p>`;
 }
 /** Remplit la série du livre qu'on ajoute, sans toucher à ce qui est déjà saisi. */
