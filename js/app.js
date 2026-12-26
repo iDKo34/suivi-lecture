@@ -1,6 +1,6 @@
 import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes,
-  recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState,
+  recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos,
 } from './logic.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
@@ -8,6 +8,7 @@ import { search, byIsbn, discover, details, seriesOf, tomesOf } from './api.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
 import { tint, learn, hex } from './teinte.js';
+import { photoSrc, newPhoto, keepPhoto, prunePhotos, photosOf, restorePhotos, openImage, openCamera, snapshot, cropper } from './photo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view'); const sheet = $('#sheet'); const toastEl = $('#toast');
@@ -22,7 +23,7 @@ const h = (parts, ...vals) => new Html(parts.reduce((out, p, i) => out + p + (i 
 const ICONS = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', books: 'M5 4h4v16H5zM9 6h4v14H9zM14 6.5l3.6-1 3.4 14-3.6 1z', plus: 'M12 5v14M5 12h14',
   stats: 'M5 20v-7M12 20V5M19 20v-11', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', scan: 'M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M16.500 9v6',
-  back: 'M15 5l-7 7 7 7',
+  back: 'M15 5l-7 7 7 7', photo: 'M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM15.200 13a3.200 3.200 0 1 1-6.400 0a3.200 3.200 0 1 1 6.400 0',
 };
 const icon = (n) => h`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const n2 = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
@@ -34,12 +35,17 @@ const tintName = (b) => norm(b.series || b.title);
 const vars = (t) => Object.entries(t).map(([k, v]) => `--${k}:${v}`).join(';');
 /** Attributs qui donnent à un élément les couleurs d'un livre ; `learnTints` les corrige sur place. */
 const tinted = (b) => h`style="${vars(tint(b.cover, tintName(b)))}" data-tint="${b.cover || ''}" data-name="${tintName(b)}"`;
-const placeholder = (b) => h`<span class="ph" aria-hidden="true">${label(b)}</span>`;
+/** L'image de remplacement : une couverture dessinée, avec le titre et l'auteur. */
+const placeholder = (b) => h`<span class="ph" aria-hidden="true"><b>${label(b)}</b><i>${b.authors?.[0]}</i></span>`;
 const img = (src) => h`<img src="${src}" alt="" loading="lazy">`;
-const cover = (b, size = '') => h`<div class="cover ${size}" ${tinted(b)}>${placeholder(b)}${b.cover && img(b.cover)}${b.cover && size === 'big'
+const cover = (b, size = '') => h`<div class="cover ${size}" ${tinted(b)}>${placeholder(b)}${photoSrc(b.cover) && img(photoSrc(b.cover))}${b.cover && size === 'big'
   && /covers\.openlibrary\.org.*-M\.jpg$/.test(b.cover) ? img(b.cover.replace(/-M\.jpg$/, '-L.jpg')) : ''}</div>`;
+const hasCover = (b) => !!photoSrc(b.cover);
+const coverButton = (b, size) => h`<button type="button" class="coverBtn" data-act="cover" aria-label="${hasCover(b) ? 'Changer la couverture' : 'Ajouter une couverture'}">${cover(b, size)}
+  <span class="tag ${hasCover(b) ? '' : 'add'}">${icon('photo')}${hasCover(b) ? '' : 'Ajouter'}</span></button>`;
 // Une couverture introuvable laisse voir le titre dessiné dessous.
 document.addEventListener('error', (e) => { if (e.target.matches?.('.cover img')) e.target.remove(); }, true);
+document.addEventListener('load', (e) => { if (e.target.matches?.('.cover img') && e.target.naturalWidth < 10) e.target.remove(); }, true); // image vide d'un catalogue
 
 const chip = (act, value, text, on) => h`<button type="button" class="chip" data-act="${act}" data-v="${value}" aria-pressed="${!!on}">${text}</button>`;
 const starPicker = (n) => h`<div class="stars" role="group" aria-label="Note sur 5 étoiles">${[1, 2, 3, 4, 5].map((i) =>
@@ -57,6 +63,7 @@ function publishShelf() {
   if (!native.isNative) return;
   native.publish(widgetBooks(state.books).map((w) => {
     const b = get(w.id); const t = tint(b.cover, tintName(b));
+    if (isPhoto(b.cover)) native.sharePhoto(b.cover, photoSrc(b.cover));
     return { ...w, deep: hex(t.deep), light: hex(t.light), on: hex(t.on) };
   }));
 }
@@ -399,7 +406,7 @@ function form() {
   const d = ui.draft;
   return h`<div class="row"><button class="btn quiet" style="margin-left:-10px" data-act="back" aria-label="Retour">${icon('back')}</button><h1>${d.id ? 'Modifier la fiche' : 'Nouvelle fiche'}</h1></div>
   <form id="book" class="stack top" style="gap:20px" novalidate>
-    ${d.cover && cover({ title: '', ...d }, 'mid')}
+    <div id="d-cover">${coverButton({ title: '', ...d }, 'mid')}</div>
     <label class="f">Titre<input name="title" value="${d.title}" autocomplete="off"></label>
     <label class="f">Auteurs, séparés par des virgules<input name="authors" value="${(d.authors || []).join(', ')}" autocomplete="off"></label>
     <div class="three"><label class="f">Série<input name="series" value="${d.series}" list="series" autocomplete="off"></label><label class="f">Tome<input name="volume" inputmode="decimal" value="${d.volume}"></label></div>
@@ -429,6 +436,7 @@ function submitForm(el) {
   if (!book.series && (d.auto || d.ref || old?.series)) { found.looked[bookKey(book)] = 1e9; saveFound(); }
   const dup = duplicate(book, d.id);
   if (dup && !d.id) { toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${dup.id}`); return; }
+  if (!keepPhoto(book.cover)) { toast(NO_ROOM); return; }
   if (old) { update(old.id, book); go(`livre/${old.id}`); toast('Fiche enregistrée.'); return; }
   if (!['lu', 'abandonne'].includes(book.status)) book.rating = 0;
   addBook(book); ui.draft = null; Object.assign(ui, { results: null, searching: '' });
@@ -442,7 +450,7 @@ function book(id) {
   const dates = [b.startedAt && `Commencé le ${fdate(b.startedAt)}`, b.finishedAt && `Terminé le ${fdate(b.finishedAt)}`].filter(Boolean);
   const inSeries = b.series && b.volume != null;
   return h`<section class="hero sheetHero" ${tinted(b)}><div class="head"><button class="btn quiet" data-act="back" aria-label="Retour">${icon('back')}</button><button class="btn quiet" data-act="edit" data-v="${id}">Modifier</button></div>
-    <div class="who">${cover(b, 'big')}<div>${b.series && b.title && b.title !== label(b) ? h`<p>${inSeries ? label(b) : b.series}</p>` : ''}
+    <div class="who">${coverButton(b, 'big')}<div>${b.series && b.title && b.title !== label(b) ? h`<p>${inSeries ? label(b) : b.series}</p>` : ''}
       <h1>${b.title || label(b)}</h1><p>${b.authors.join(', ')}</p>
       <p class="small">${[KINDS[b.kind], b.pages && `${b.pages} pages`].filter(Boolean).join(', ')}</p></div></div></section>
     <section><h2>Statut</h2><div class="chips">${Object.entries(STATUSES).map(([k, t]) => chip('status', k, t, b.status === k))}</div>
@@ -563,6 +571,60 @@ async function foundIsbn(isbn) {
   await lookup(isbn); if (sheet.open) closeSheet();
 }
 
+// ---------- Couverture : photo, image du téléphone ou couverture dessinée ----------
+const NO_ROOM = 'Plus de place sur le téléphone pour cette image. Retire une autre photo de couverture, puis réessaie.';
+const endCamera = () => { stopScan?.(); stopScan = null; };
+const coverTarget = () => (route().name === 'fiche' ? ui.draft : get(route().id));
+function coverSheet() {
+  const b = coverTarget(); if (!b) return;
+  endCamera(); sheet.dataset.kind = 'cover';
+  openSheet(h`<div class="stack"><h2>Couverture</h2>
+    <button class="btn main wide" data-act="cover-camera">${icon('photo')}Prendre une photo</button>
+    <button class="btn wide" data-act="cover-file">Choisir une image</button>
+    ${hasCover(b) ? h`<button class="btn quiet wide" data-act="cover-none">Retirer la couverture</button>` : h`<p class="small soft">Sans image, l’appli dessine une couverture avec le titre.</p>`}
+    <button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+}
+async function coverCamera() {
+  endCamera();
+  openSheet(h`<div class="stack"><h2>Prendre une photo</h2><div class="frame"><video playsinline muted></video></div>
+    <p class="soft small" id="cover-msg" aria-live="polite">Remplis le cadre avec la couverture. Tu pourras ajuster ensuite.</p>
+    <button class="btn main wide" data-act="cover-snap" disabled>Photographier</button><button class="btn quiet wide" data-act="cover">Retour</button></div>`);
+  const video = $('video', sheet);
+  try {
+    const stop = await openCamera(video);
+    if (!sheet.open || !video.isConnected) { stop(); return; }
+    stopScan = stop; $('[data-act=cover-snap]', sheet).disabled = false;
+  } catch (e) {
+    if (!video.isConnected) return;
+    $('.frame', sheet).remove(); $('[data-act=cover-snap]', sheet).remove();
+    $('#cover-msg').textContent = e.name === 'NotAllowedError' ? 'L’accès à la caméra est refusé. Autorise-la dans les réglages du téléphone, ou choisis une image.' : 'La caméra n’est pas disponible. Tu peux choisir une image.';
+    $('#cover-msg').insertAdjacentHTML('afterend', '<button class="btn main wide" data-act="cover-file">Choisir une image</button>');
+  }
+}
+let cut = null;
+function adjustCover(pic) {
+  openSheet(h`<div class="stack"><h2>Ajuster</h2><div class="frame adjust"></div>
+    <label class="f">Grossir<input type="range" min="1" max="4" step="0.01" value="1"></label>
+    <p class="small soft">Fais glisser l’image pour la centrer.</p>
+    <button class="btn main wide" data-act="cover-use">Utiliser cette image</button><button class="btn quiet wide" data-act="cover">Recommencer</button></div>`);
+  sheet.scrollTop = 0; cut = cropper($('.frame', sheet), $('input', sheet), pic);
+}
+function coverFile() {
+  const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*';
+  input.onchange = async () => {
+    try { const pic = await openImage(input.files[0]); if (coverTarget()) { sheet.dataset.kind = 'cover'; adjustCover(pic); } } catch { toast('Cette image n’est pas lisible. Essaies-en une autre.'); }
+  };
+  input.click();
+}
+function setCover(next) {
+  if (route().name === 'fiche') { ui.draft.cover = next; closeSheet(); return; } // enregistrée avec la fiche
+  const { id } = route(); const old = get(id).cover;
+  // `updatedAt` ne bouge pas : ce n'est pas une lecture.
+  const apply = (c) => { if (!get(id)) return true; if (!keepPhoto(c)) { if (sheet.open) closeSheet(); toast(NO_ROOM); return false; } get(id).cover = c; commit(); return true; };
+  if (!apply(next)) return;
+  closeSheet(); toast(next ? 'Couverture enregistrée.' : 'Couverture retirée.', () => { apply(old); render(); });
+}
+
 function seriesSheet(key) {
   const s = seriesMap(state.books).get(key); const n = nextInSeries(s, state.totals, found.series);
   openSheet(h`<form id="total" data-key="${key}" class="stack"><h2>${s.name}</h2>
@@ -580,7 +642,7 @@ function download(name, text, type) {
 }
 function exportData() {
   state.lastExport = Date.now(); commit();
-  download(`lecture-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify(state, null, 1), 'application/json');
+  download(`lecture-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify({ ...state, photos: photosOf(state.books) }, null, 1), 'application/json');
   render(); if (!native.isNative) toast('Sauvegarde enregistrée dans tes téléchargements.');
 }
 let incoming = null;
@@ -588,18 +650,20 @@ function importData() {
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json';
   input.onchange = async () => {
     try {
-      incoming = readBackup(await input.files[0].text());
+      const text = await input.files[0].text(); const next = readBackup(text);
+      incoming = { next, photos: backupPhotos(text, next.books) };
       if (!state.books.length) { restore(); return; }
-      openSheet(h`<div class="stack"><h2>Reprendre cette sauvegarde ?</h2><p class="soft">Elle contient ${n2(incoming.books.length, 'livre')}. Elle remplacera les ${n2(state.books.length, 'livre')} de ce téléphone.</p>
+      openSheet(h`<div class="stack"><h2>Reprendre cette sauvegarde ?</h2><p class="soft">Elle contient ${n2(next.books.length, 'livre')}. Elle remplacera les ${n2(state.books.length, 'livre')} de ce téléphone.</p>
         <button class="btn main wide" data-act="restore">Remplacer</button><button class="btn quiet wide" data-act="close">Garder mes livres</button></div>`);
     } catch (e) { toast(e.message); }
   };
   input.click();
 }
 function restore() {
-  const before = structuredClone(state); replaceState(incoming); incoming = null; commit();
+  const before = structuredClone(state); const photosBefore = photosOf(state.books); const { next, photos } = incoming; incoming = null;
+  replaceState(next); const lost = restorePhotos(photos); commit();
   if (sheet.open) closeSheet(); go('livres');
-  toast(`${n2(state.books.length, 'livre repris', 'livres repris')}.`, () => { replaceState(before); commit(); render(); });
+  toast(`${n2(state.books.length, 'livre repris', 'livres repris')}.${lost ? ` Plus de place pour ${n2(lost, 'photo')} de couverture.` : ''}`, () => { replaceState(before); restorePhotos(photosBefore); commit(); render(); });
 }
 
 // ---------- Actions ----------
@@ -618,6 +682,9 @@ const ACTIONS = {
   year: (v) => { ui.year = Number(v); ui.month = null; render(); },
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
   progress: progressSheet, finish, series: seriesSheet,
+  cover: coverSheet, 'cover-camera': coverCamera, 'cover-file': coverFile, 'cover-none': () => setCover(''),
+  'cover-snap': () => { const pic = snapshot($('video', sheet)); endCamera(); adjustCover(pic); },
+  'cover-use': () => setCover(newPhoto(cut())),
   status: (v) => { const { id } = route(); if (v === get(id).status) return; if (v === 'lu') finish(id); else { setStatus(id, v); render(); } },
   format: (v) => { update(route().id, { format: v }); render(); },
   owned: (v) => { update(route().id, { owned: v === '1' }); render(); },
@@ -708,7 +775,7 @@ async function learnTints() {
   const urls = [...new Set([...shown, ...onWidget])].filter(Boolean);
   let news = false;
   await Promise.all(urls.map(async (url) => {
-    if (!await learn(url)) return;
+    if (!await learn(url, photoSrc(url))) return;
     news = true;
     document.querySelectorAll('[data-tint]').forEach((el) => {
       if (el.dataset.tint === url) Object.entries(tint(url, el.dataset.name)).forEach(([k, v]) => el.style.setProperty(`--${k}`, v));
@@ -749,6 +816,7 @@ addEventListener('storage', (e) => { if (e.key === 'lecture:v1' && e.newValue) {
 // Appelées par l'appli Android : retour au premier plan, et bouton Retour.
 window.lectureResume = () => { if (syncWidget() && !sheet.open && route().name !== 'fiche') render(); };
 window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } return false; };
+prunePhotos();
 syncWidget();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -3,6 +3,8 @@ const bridge = globalThis.LectureNative;
 export const isNative = !!bridge;
 
 export const publish = (books) => bridge?.publish(JSON.stringify(books));
+/** Donne au widget l'image d'une couverture photographiée ; une appli plus ancienne que la 1.3 garde la couverture dessinée. */
+export const sharePhoto = (ref, data) => { if (bridge?.keepPhoto && data && !bridge.hasPhoto(ref)) bridge.keepPhoto(ref, data); };
 export function takePending() {
   try { return JSON.parse(bridge?.takePending() || '[]'); } catch { return []; }
 }
