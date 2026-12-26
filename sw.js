@@ -1,5 +1,5 @@
 // Les fichiers de l'appli viennent du réseau quand il répond vite, sinon du téléphone.
-const SHELL = 'lecture-shell-v8';
+const SHELL = 'lecture-shell-v9';
 const COVERS = 'lecture-covers-v1';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/logic.js', 'js/catalog.js', 'js/series.js',
   'js/api.js', 'js/scan.js', 'js/store.js', 'js/native.js', 'js/teinte.js', 'js/photo.js', 'fonts/figtree.woff2', 'fonts/figtree-ext.woff2',

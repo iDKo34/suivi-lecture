@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dominant, shades, hex } from '../js/teinte.js';
+import { dominant, neutral, shades, hex } from '../js/teinte.js';
 
 const px = (...runs) => runs.flatMap(([n, r, g, b]) => Array.from({ length: n }, () => [r, g, b, 255]).flat());
 
@@ -31,9 +31,19 @@ test('couleurs en hexadécimal pour le widget', () => {
   assert.equal(hex('hsl(210 50% 40%)'), '#336699');
   assert.equal(hex('hsl(220 0% 0%)'), '#000000');
 });
-test('un petit motif vif donne sa couleur à une couverture noire ou pâle', () => {
+test('la couleur la plus présente l’emporte, et un petit motif vif donne sa couleur à une couverture noire ou pâle', () => {
   const mix = (back, spot, share) => Uint8ClampedArray.from(Array.from({ length: 1000 }, (_, i) => [...(i < share * 1000 ? spot : back), 255]).flat());
   const gold = dominant(mix([14, 13, 14], [190, 150, 60], 0.02)); assert.ok(gold.h > 30 && gold.h < 55 && gold.s > 0.5);
   const blue = dominant(mix([225, 205, 170], [30, 70, 140], 0.25)); assert.ok(blue.h > 200 && blue.h < 230);
+  // « Lever de soleil sur la moisson » : fond violet sombre, grand motif doré.
+  const violet = dominant(mix([62, 38, 88], [205, 160, 50], 0.3)); assert.ok(violet.h > 255 && violet.h < 285, String(violet.h));
   assert.ok(dominant(mix([14, 13, 14], [230, 230, 228], 0.2)).s < 0.1, 'le noir et blanc reste gris');
+});
+test('photo sous une lampe : la couverture garde sa couleur', () => {
+  // Fond noir, titre blanc, motif violet, comme « Lever de soleil sur la moisson ».
+  const cover = [[600, 0, 0, 0], [80, 255, 255, 255], [180, 150, 25, 140]]; const h = (runs) => dominant(neutral(px(...runs))).h;
+  const lamp = cover.map(([n, r, g, b]) => [n, 55 + r * 0.75, 38 + g * 0.62, 22 + b * 0.4]);
+  assert.ok(h(cover) > 290 && h(cover) < 320, String(h(cover))); assert.ok(h(lamp) > 290 && h(lamp) < 320, String(h(lamp)));
+  assert.ok(Math.abs(h([[700, 62, 38, 88], [200, 205, 160, 50]]) - 269) < 5, 'sans noir ni blanc, rien ne change');
+  const red = h([[600, 150, 20, 20], [200, 60, 8, 6], [100, 240, 200, 160]]); assert.ok(red < 12 || red > 348, String(red));
 });
