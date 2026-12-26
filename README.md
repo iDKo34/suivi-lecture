@@ -17,10 +17,13 @@ Aucune étape de construction.
 | `js/catalog.js` | Sélection intégrée pour les découvertes |
 | `js/api.js` | Recherche Open Library et Google Books |
 | `js/scan.js` | Lecture du code-barres |
+| `js/teinte.js` | Couleur dominante des couvertures, appliquée aux écrans |
 | `js/app.js` | Écrans et actions |
 | `sw.js` | Fonctionnement hors ligne ; ajouter ici tout nouveau fichier |
 
 `vendor/zxing.min.js` : [ZXing](https://github.com/zxing-js/library) 0.21.3, licence jointe.
+
+`fonts/` : [Figtree](https://github.com/erikdkennedy/figtree) et [Barlow Condensed](https://github.com/jpt/barlow), licences jointes.
 
 ## Appli Android
 

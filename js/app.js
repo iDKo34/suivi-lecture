@@ -7,6 +7,7 @@ import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist 
 import { search, byIsbn, discover, details } from './api.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
+import { tint, learn } from './teinte.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view'); const sheet = $('#sheet'); const toastEl = $('#toast');
@@ -29,13 +30,14 @@ const starText = (n) => h`<span class="starline" role="img" aria-label="${n} sur
 const isoDay = (t) => new Date(t).toLocaleDateString('sv');
 const fdate = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
-const HUES = ['#4c5f55', '#5b5167', '#6b5146', '#45596b', '#665c3f', '#60464f'];
-function placeholder(b) {
-  const hue = HUES[[...norm(b.series || b.title)].reduce((t, c) => t + c.charCodeAt(0), 0) % HUES.length];
-  return h`<span class="ph" style="background:${hue}" aria-hidden="true">${label(b)}</span>`;
-}
-const cover = (b, big) => h`<div class="cover ${big ? 'big' : ''}">${placeholder(b)}${b.cover
-  && h`<img src="${b.cover}" alt="" loading="lazy" style="position:absolute;inset:0">`}</div>`;
+const tintName = (b) => norm(b.series || b.title);
+const vars = (t) => Object.entries(t).map(([k, v]) => `--${k}:${v}`).join(';');
+/** Attributs qui donnent à un élément les couleurs d'un livre ; `learnTints` les corrige sur place. */
+const tinted = (b) => h`style="${vars(tint(b.cover, tintName(b)))}" data-tint="${b.cover || ''}" data-name="${tintName(b)}"`;
+const placeholder = (b) => h`<span class="ph" aria-hidden="true">${label(b)}</span>`;
+const img = (src) => h`<img src="${src}" alt="" loading="lazy">`;
+const cover = (b, size = '') => h`<div class="cover ${size}" ${tinted(b)}>${placeholder(b)}${b.cover && img(b.cover)}${b.cover && size === 'big'
+  && /covers\.openlibrary\.org.*-M\.jpg$/.test(b.cover) ? img(b.cover.replace(/-M\.jpg$/, '-L.jpg')) : ''}</div>`;
 // Une couverture introuvable laisse voir le titre dessiné dessous.
 document.addEventListener('error', (e) => { if (e.target.matches?.('.cover img')) e.target.remove(); }, true);
 
@@ -130,21 +132,34 @@ const ui = { filter: 'tous', q: '', year: new Date().getFullYear(), month: null,
 let shownPicks = [];
 
 const SOURCES = { suite: 'Suite de série', pile: 'Dans ta pile', decouverte: 'À découvrir' };
+const sourceText = (p) => `${SOURCES[p.source]}${p.known && !p.item.owned ? ', à acheter' : ''}`;
+const pickButtons = (p, i) => h`${p.known ? h`<button class="btn main" data-act="pick-start" data-v="${i}">Commencer</button>`
+  : h`<button class="btn main" data-act="pick-add" data-v="${i}">Ajouter à ma pile</button>`}
+  <button class="btn quiet" data-act="pick-hide" data-v="${i}" aria-label="Pas maintenant : ${label(p.item)}">Pas maintenant</button>`;
 function pickCards(list) {
   shownPicks = list;
   return h`<div class="stack">${list.map((p, i) => h`<article class="card pick">
     ${cover(p.item)}
     <div class="grow">
-      <p class="src">${SOURCES[p.source]}${p.known && !p.item.owned ? ', à acheter' : ''}</p>
+      <p class="src">${sourceText(p)}</p>
       <h3>${label(p.item)}</h3>
       <p class="small soft">${(p.item.authors || []).join(', ')}</p>
       <p class="why">${p.reason}</p>
-      <div class="row">
-        ${p.known ? h`<button class="btn main" data-act="pick-start" data-v="${i}">Commencer</button>`
-          : h`<button class="btn" data-act="pick-add" data-v="${i}">Ajouter à ma pile</button>`}
-        <button class="btn quiet" data-act="pick-hide" data-v="${i}" aria-label="Pas maintenant : ${label(p.item)}">Pas maintenant</button>
-      </div>
+      <div class="row">${pickButtons(p, i)}</div>
     </div></article>`)}</div>`;
+}
+/** Sur l'accueil : trois couvertures côte à côte ; toucher l'une ouvre ses actions. */
+function pickTiles(list) {
+  shownPicks = list;
+  return h`<div class="tiles">${list.map((p, i) => h`<button type="button" class="tile" data-act="pick-open" data-v="${i}">
+    ${cover(p.item, 'fill')}<span class="src">${sourceText(p)}</span><b>${label(p.item)}</b><span class="why">${p.reason}</span></button>`)}</div>`;
+}
+function pickSheet(i) {
+  const p = shownPicks[i]; const b = p.item;
+  sheet.dataset.kind = 'pick';
+  openSheet(h`<div class="stack"><div class="pick">${cover(b, 'mid')}<div class="grow"><p class="src">${sourceText(p)}</p><h2>${label(b)}</h2>
+    <p class="small soft">${(b.authors || []).join(', ')}</p><p class="why">${p.reason}</p></div></div>
+    <div class="stack" style="gap:4px">${pickButtons(p, i)}</div></div>`);
 }
 
 const progressText = (b) => (b.unit === 'pages' && b.pages ? `Page ${b.page || 0} sur ${b.pages}, ${progress(b)} %`
@@ -172,14 +187,19 @@ function home() {
   const stale = current.find((b) => Date.now() - b.updatedAt > 5 * DAY);
   const lastBackup = state.lastExport || state.createdAt;
   const list = picks();
-  return h`<h1>${current.length ? 'En cours' : 'Que lire ensuite ?'}</h1>
-    ${current.length ? h`<div class="stack top">${current.map((b) => h`<article class="card">
-      <a class="item" style="padding:0" href="#/livre/${b.id}">${cover(b)}<div><h3>${label(b)}</h3><p class="small soft num" style="margin-top:4px">${progressText(b)}</p>
-      <div class="bar"><i style="width:${progress(b)}%"></i></div></div></a>
-      <div class="row top"><button class="btn grow" data-act="progress" data-v="${b.id}">Mettre à jour</button><button class="btn grow" data-act="finish" data-v="${b.id}">J’ai fini</button></div>
-    </article>`)}</div>` : ''}
+  const [hero, ...others] = current;
+  return h`${hero ? h`<section class="hero" ${tinted(hero)}>
+      <a class="heroBook" href="#/livre/${hero.id}">${cover(hero, 'big')}<h1>${label(hero)}</h1><p>${hero.series && hero.volume != null && hero.title && hero.title !== label(hero) ? `${hero.title}, ` : ''}${hero.authors.join(', ')}</p></a>
+      <div class="bar" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress(hero)}"><i style="width:${progress(hero)}%"></i></div>
+      <p class="ends num">${hero.unit === 'pages' && hero.page ? h`<span>Page ${hero.page}${hero.pages ? ` sur ${hero.pages}` : ''}</span>` : h`<span></span>`}<span>${progress(hero)} %</span></p>
+      <div class="pair"><button class="btn main" data-act="progress" data-v="${hero.id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${hero.id}">J’ai fini</button></div>
+    </section>` : h`<h1>Que lire ensuite ?</h1>`}
     ${stale && h`<p class="small soft top">${label(stale)} n’a pas bougé depuis ${n2(Math.floor((Date.now() - stale.updatedAt) / DAY), 'jour')}.</p>`}
-    <section>${current.length ? h`<h2>Et ensuite</h2>` : ''}${list.length ? pickCards(list)
+    ${others.length ? h`<section><h2>Aussi en cours</h2><div class="stack">${others.map((b) => h`<article class="also" ${tinted(b)}>
+      <a class="item" href="#/livre/${b.id}">${cover(b)}<div><h3>${label(b)}</h3><p class="small num">${progressText(b)}</p><div class="bar"><i style="width:${progress(b)}%"></i></div></div></a>
+      <div class="pair"><button class="btn" data-act="progress" data-v="${b.id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${b.id}">J’ai fini</button></div>
+    </article>`)}</div></section>` : ''}
+    <section>${hero ? h`<h2>Et ensuite</h2>` : ''}${list.length ? pickTiles(list)
       : h`<p class="soft">Rien à proposer pour l’instant. Ajoute des livres à ta pile ou note ceux que tu as lus.</p>`}</section>
     ${goalBlock()}
     ${Date.now() - lastBackup > 30 * DAY && h`<section class="card"><h3>Pense à sauvegarder</h3><p class="small soft" style="margin:4px 0 12px">Tes livres sont seulement sur ce téléphone.</p><button class="btn" data-act="export">Enregistrer une sauvegarde</button></section>`}`;
@@ -192,25 +212,47 @@ function line(b) {
     <p class="small soft">${b.status === 'encours' ? h`<span class="num">En cours, ${progressText(b).toLowerCase()}</span>` : b.rating ? h`${STATUSES[b.status]} ${starText(b.rating)}` : STATUSES[b.status]}</p>
     <p class="small soft">${bits}</p></div></a>`;
 }
+/** Un livre vu par la tranche : largeur selon les pages, hauteur selon le type, pointillés s'il reste à acheter. */
+const TALL = { roman: 142, manga: 130, comic: 150, bd: 156 };
+function spine(b) {
+  const w = Math.round(Math.min(60, Math.max(42, 34 + (b.pages || 200) / 22)));
+  const name = b.series && b.volume != null ? b.series : label(b);
+  const says = [label(b), STATUSES[b.status].toLowerCase(), b.status === 'encours' && `${progress(b)} %`, !b.owned && 'à acheter'].filter(Boolean).join(', ');
+  return h`<a class="spine ${b.owned ? '' : 'missing'} ${b.status === 'encours' ? 'reading' : ''}" href="#/livre/${b.id}" aria-label="${says}" ${tinted(b)}>
+    <span class="body" style="width:${w}px;height:${TALL[b.kind] || 142}px"><span class="name">${name}</span>${b.volume != null && b.series ? h`<span class="num">${b.volume}</span>` : ''}</span></a>`;
+}
+const shelf = (content) => h`<div class="shelf"><div class="rail">${content}</div></div>`;
+const tileOf = (b) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${b.owned ? '' : ', à acheter'}">${cover(b, 'fill')}
+  <span class="state">${b.status === 'encours' ? h`<em class="num">${progress(b)} %</em>` : !b.owned ? 'À acheter' : b.rating ? starText(b.rating) : STATUSES[b.status]}</span></a>`;
+const bySeries = (a, b) => norm(a.series || a.title).localeCompare(norm(b.series || b.title)) || (a.volume ?? 0) - (b.volume ?? 0);
+const SHELVES = { encours: 'En cours', alire: 'À lire', lu: 'Lus', abandonne: 'Abandonnés' };
+
 function library() {
-  const q = norm(ui.q);
+  const q = norm(ui.q); const covers = prefs.view !== 'etageres';
   const match = (b) => (ui.filter === 'tous' || (ui.filter === 'acheter' ? !b.owned : b.status === ui.filter))
     && (!q || norm([b.title, b.series, ...b.authors].join(' ')).includes(q));
-  const list = state.books.filter(match);
-  const filters = [['tous', 'Tous'], ...Object.entries(STATUSES), ['acheter', 'À acheter']];
-  const inSeries = seriesMap(list);
-  const alone = list.filter((b) => !b.series || b.volume == null).sort((a, b) => norm(a.title).localeCompare(norm(b.title)));
-  const groups = [...inSeries.values()].sort((a, b) => a.key.localeCompare(b.key));
-  return h`<h1>Mes livres</h1>
-    <input class="top" type="search" id="q" placeholder="Titre, série ou auteur" aria-label="Chercher dans mes livres" value="${ui.q}">
+  const list = state.books.filter(match).sort(bySeries);
+  const filters = [['tous', 'Tous'], ...Object.entries(SHELVES), ['acheter', 'À acheter']];
+  return h`<div class="head"><h1>Mes livres</h1><div class="switch" role="group" aria-label="Affichage">${[['couvertures', 'Couvertures'], ['etageres', 'Étagères']].map(([k, t]) =>
+    h`<button type="button" data-act="view" data-v="${k}" aria-pressed="${covers === (k === 'couvertures')}">${t}</button>`)}</div></div>
+    <input type="search" id="q" placeholder="Titre, série ou auteur" aria-label="Chercher dans mes livres" value="${ui.q}">
     <div class="chips scroll" style="margin-top:12px">${filters.map(([k, t]) => chip('filter', k, t, ui.filter === k))}</div>
-    ${groups.map((g) => {
-      const all = seriesMap(state.books).get(g.key).books; const read = all.filter((b) => b.status === 'lu').length; const total = state.totals[g.key];
-      return h`<section><div class="head"><div><h2>${g.name}</h2><p class="small soft">${total ? `${read} lus sur ${total} tomes` : `${n2(read, 'tome lu', 'tomes lus')}, ${n2(all.length, 'fiche')}`}</p></div>
-        <button class="btn quiet" data-act="series" data-v="${g.key}">Gérer</button></div>${g.books.map(line)}</section>`;
+    ${Object.entries(SHELVES).map(([k, name]) => {
+      const books = list.filter((b) => b.status === k); if (!books.length) return '';
+      return h`<section><div class="head"><h2>${name}</h2><span class="small soft">${n2(books.length, 'livre')}</span></div>
+        ${covers ? h`<div class="tiles">${books.map(tileOf)}</div>` : shelf(books.map(spine))}</section>`;
     })}
-    ${alone.length ? h`<section>${groups.length ? h`<h2>Hors série</h2>` : ''}${alone.map(line)}</section>` : ''}
+    ${!covers && list.some((b) => !b.owned) ? h`<p class="small soft" style="margin-top:14px">En pointillés : les livres à acheter.</p>` : ''}
     ${!list.length && h`<p class="empty">${state.books.length ? 'Aucun livre ne correspond.' : 'Ta bibliothèque est vide.'} <a class="btn" href="#/ajouter" style="margin-top:12px">Ajouter un livre</a></p>`}`;
+}
+/** Tous les tomes d'une série, avec la place du prochain s'il n'est pas encore dans l'appli. */
+function seriesBlock(b) {
+  if (!b.series || b.volume == null) return '';
+  const key = norm(b.series); const s = seriesMap(state.books).get(key); const total = state.totals[key];
+  const read = s.books.filter((o) => o.status === 'lu').length; const next = nextInSeries(s, state.totals);
+  return h`<section><div class="head"><div><h2>La série</h2><p class="small soft">${total ? `${read} lus sur ${total} tomes` : n2(read, 'tome lu', 'tomes lus')}</p></div>
+    <button class="btn quiet" data-act="series" data-v="${key}">Gérer</button></div>
+    ${shelf(h`${s.books.map(spine)}${next && !next.known ? h`<button type="button" class="spine missing" data-act="next-volume" data-v="${key}" aria-label="Ajouter le tome ${next.item.volume}"><span class="body" style="width:44px;height:${TALL[b.kind] || 142}px"><span class="name">Ajouter</span><span class="num">${next.item.volume}</span></span></button>` : ''}`)}</section>`;
 }
 
 function add() {
@@ -263,7 +305,7 @@ function form() {
   const d = ui.draft;
   return h`<div class="row"><button class="btn quiet" style="margin-left:-10px" data-act="back" aria-label="Retour">${icon('back')}</button><h1>${d.id ? 'Modifier la fiche' : 'Nouvelle fiche'}</h1></div>
   <form id="book" class="stack top" style="gap:20px" novalidate>
-    ${d.cover && cover({ title: '', ...d }, true)}
+    ${d.cover && cover({ title: '', ...d }, 'mid')}
     <label class="f">Titre<input name="title" value="${d.title}" autocomplete="off"></label>
     <label class="f">Auteurs, séparés par des virgules<input name="authors" value="${(d.authors || []).join(', ')}" autocomplete="off"></label>
     <div class="three"><label class="f">Série<input name="series" value="${d.series}" list="series" autocomplete="off"></label><label class="f">Tome<input name="volume" inputmode="decimal" value="${d.volume}"></label></div>
@@ -301,18 +343,19 @@ function book(id) {
   const b = get(id);
   if (!b) return h`<h1>Livre introuvable</h1><p class="top"><a class="btn" href="#/livres">Voir mes livres</a></p>`;
   const dates = [b.startedAt && `Commencé le ${fdate(b.startedAt)}`, b.finishedAt && `Terminé le ${fdate(b.finishedAt)}`].filter(Boolean);
-  return h`<div class="head"><button class="btn quiet" style="margin-left:-10px" data-act="back" aria-label="Retour">${icon('back')}</button><button class="btn quiet" data-act="edit" data-v="${id}">Modifier</button></div>
-    <div class="item" style="padding:0">${cover(b, true)}<div><h1 style="font-size:1.35rem">${b.title}</h1>
-      ${b.series && h`<p class="soft" style="margin-top:4px">${b.series}${b.volume != null ? `, tome ${b.volume}` : ''}</p>`}
-      <p class="soft" style="margin-top:4px">${b.authors.join(', ')}</p>
-      <p class="small soft" style="margin-top:8px">${[KINDS[b.kind], b.pages && `${b.pages} pages`].filter(Boolean).join(', ')}</p></div></div>
+  const inSeries = b.series && b.volume != null;
+  return h`<section class="hero sheetHero" ${tinted(b)}><div class="head"><button class="btn quiet" data-act="back" aria-label="Retour">${icon('back')}</button><button class="btn quiet" data-act="edit" data-v="${id}">Modifier</button></div>
+    <div class="who">${cover(b, 'big')}<div>${b.series && b.title && b.title !== label(b) ? h`<p>${inSeries ? label(b) : b.series}</p>` : ''}
+      <h1>${b.title || label(b)}</h1><p>${b.authors.join(', ')}</p>
+      <p class="small">${[KINDS[b.kind], b.pages && `${b.pages} pages`].filter(Boolean).join(', ')}</p></div></div></section>
     <section><h2>Statut</h2><div class="chips">${Object.entries(STATUSES).map(([k, t]) => chip('status', k, t, b.status === k))}</div>
       ${dates.map((d) => h`<p class="small soft" style="margin-top:10px">${d}</p>`)}</section>
     ${b.status === 'encours' && h`<section><div class="head"><h2>Progression</h2><span class="num soft">${progressText(b)}</span></div>
       <div class="bar"><i style="width:${progress(b)}%"></i></div>
-      <div class="row top"><button class="btn grow" data-act="progress" data-v="${id}">Mettre à jour</button><button class="btn grow" data-act="finish" data-v="${id}">J’ai fini</button></div></section>`}
+      <div class="pair top"><button class="btn main" data-act="progress" data-v="${id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${id}">J’ai fini</button></div></section>`}
     <section><h2>Ma note</h2>${starPicker(b.rating)}</section>
     <section><label class="f" for="review">Mon avis</label><textarea id="review" style="margin-top:6px" placeholder="Ce que tu en retiens">${b.review}</textarea></section>
+    ${seriesBlock(b)}
     <section class="two"><div><h2 style="margin-bottom:12px">Format</h2><div class="chips">${chip('format', 'papier', 'Papier', b.format === 'papier')}${chip('format', 'epub', 'Epub', b.format === 'epub')}</div></div>
       <div><h2 style="margin-bottom:12px">Possession</h2><div class="chips">${chip('owned', '1', 'Possédé', b.owned)}${chip('owned', '0', 'À acheter', !b.owned)}</div></div></section>
     <section><button class="btn quiet danger" style="margin-left:-10px" data-act="delete" data-v="${id}">Supprimer ce livre</button></section>`;
@@ -475,6 +518,8 @@ const ACTIONS = {
   choose: (v) => openForm(ui.results[v]),
   edit: (v) => openForm({ ...get(v) }, v),
   filter: (v) => { ui.filter = v; render(); },
+  view: (v) => { prefs.view = v; savePrefs(); render(); },
+  'pick-open': pickSheet,
   year: (v) => { ui.year = Number(v); ui.month = null; render(); },
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
   progress: progressSheet, finish, series: seriesSheet,
@@ -508,7 +553,7 @@ const ACTIONS = {
     toast('Écarté pour 30 jours.', () => { delete state.dismissed[k]; commit(); repaintPicks(); });
   },
   undismiss: () => { state.dismissed = {}; commit(); render(); toast('Tous les livres peuvent revenir.'); },
-  'next-volume': (v) => { const n = nextInSeries(seriesMap(state.books).get(v), state.totals); closeSheet(); openForm({ ...n.item, title: '' }); },
+  'next-volume': (v) => { const n = nextInSeries(seriesMap(state.books).get(v), state.totals); if (sheet.open) closeSheet(); openForm({ ...n.item, title: '' }); },
   delete: (v) => {
     const i = state.books.findIndex((b) => b.id === v); const [b] = state.books.splice(i, 1); commit(); go('livres');
     toast(`${label(b)} est supprimé.`, () => { state.books.splice(i, 0, b); commit(); render(); });
@@ -518,7 +563,7 @@ const ACTIONS = {
   'cal-ics': () => { if (dayOk()) download('rappel-lecture.ics', reminder(state.reminder).ics, 'text/calendar'); },
 };
 const dayOk = () => { if (state.reminder.days.length) return true; toast('Choisis au moins un jour.'); return false; };
-const repaintPicks = () => { if (sheet.open && sheet.dataset.kind === 'next') afterFinish(sheet.dataset.id); else render(); };
+const repaintPicks = () => { if (sheet.open && sheet.dataset.kind === 'next') afterFinish(sheet.dataset.id); else if (sheet.open) closeSheet(); else render(); };
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]'); if (el) ACTIONS[el.dataset.act]?.(el.dataset.v, el);
@@ -547,6 +592,28 @@ document.addEventListener('input', (e) => {
   if (t.closest?.('#book') && t.name) ui.draft[t.name] = t.name === 'authors' ? t.value.split(',').map((s) => s.trim()) : t.value;
 });
 
+// ---------- Couleurs ----------
+/** Les boutons prennent la couleur du livre affiché, sinon celle du livre en cours. */
+function dressPage(name = route().name, id = route().id) {
+  const reading = state.books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const b = (name === 'livre' && get(id)) || reading;
+  const t = b && tint(b.cover, tintName(b)); const root = document.documentElement.style;
+  if (t) { root.setProperty('--accent', t.light); root.setProperty('--on-accent', t.on); } else { root.removeProperty('--accent'); root.removeProperty('--on-accent'); }
+  $('meta[name=theme-color]').content = t && $('.hero', view) ? t.deep : '#111113';
+  learnTints();
+}
+/** Cherche les couleurs manquantes, puis repeint sans redessiner la page : une saisie en cours est gardée. */
+async function learnTints() {
+  const urls = [...new Set([...document.querySelectorAll('[data-tint]')].map((el) => el.dataset.tint).filter(Boolean))];
+  await Promise.all(urls.map(async (url) => {
+    if (!await learn(url)) return;
+    document.querySelectorAll('[data-tint]').forEach((el) => {
+      if (el.dataset.tint === url) Object.entries(tint(url, el.dataset.name)).forEach(([k, v]) => el.style.setProperty(`--${k}`, v));
+    });
+    dressPage();
+  }));
+}
+
 // ---------- Navigation ----------
 let last = null;
 function render() {
@@ -561,6 +628,7 @@ function render() {
   view.innerHTML = (pages[name] || home)();
   const tab = { livre: 'livres', fiche: 'ajouter' }[name] ?? name;
   $('#tabs').innerHTML = put(TABS.map(([p, i, t]) => h`<a href="#/${p}" ${tab === p ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`));
+  dressPage(name, id);
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
   if (name === '') { refreshFound(); dressPicks(); }
 }
