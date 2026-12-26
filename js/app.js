@@ -39,7 +39,7 @@ const tinted = (b) => h`style="${vars(tint(b.cover, tintName(b)))}" data-tint="$
 /** L'image de remplacement : une couverture dessinée, avec le titre et l'auteur. */
 const placeholder = (b) => h`<span class="ph" aria-hidden="true"><b>${label(b)}</b><i>${b.authors?.[0]}</i></span>`;
 const img = (src) => h`<img src="${src}" alt="" loading="lazy">`;
-const cover = (b, size = '') => h`<div class="cover ${size}" ${tinted(b)}>${placeholder(b)}${photoSrc(b.cover) && img(photoSrc(b.cover))}${b.cover && ['big', 'now'].includes(size)
+const cover = (b, size = '') => h`<div class="cover ${size}" ${tinted(b)}>${placeholder(b)}${photoSrc(b.cover) && img(photoSrc(b.cover))}${b.cover && ['big', 'mid'].includes(size)
   && /covers\.openlibrary\.org.*-M\.jpg$/.test(b.cover) ? img(b.cover.replace(/-M\.jpg$/, '-L.jpg')) : ''}</div>`;
 const hasCover = (b) => !!photoSrc(b.cover);
 const coverButton = (b, size) => h`<button type="button" class="coverBtn" data-act="cover" aria-label="${hasCover(b) ? 'Changer la couverture' : 'Ajouter une couverture'}">${cover(b, size)}
@@ -202,7 +202,7 @@ const TABS = [['', 'home', 'Accueil'], ['livres', 'books', 'Livres'], ['ajouter'
 const route = () => { const [name = '', id = ''] = location.hash.replace(/^#\/?/, '').split('/'); return { name, id }; };
 const go = (path) => { if (location.hash === `#/${path}`) render(); else location.hash = `#/${path}`; };
 
-const ui = { filter: 'tous', q: '', year: new Date().getFullYear(), month: null, results: null, searching: '', error: '', draft: null };
+const ui = { filter: 'tous', q: '', year: new Date().getFullYear(), month: null, fil: null, results: null, searching: '', error: '', draft: null };
 let shownPicks = [];
 
 const SOURCES = { suite: 'Suite de série', pile: 'Dans ta pile', decouverte: 'À découvrir' };
@@ -221,12 +221,6 @@ function pickCards(list) {
       <p class="why">${p.reason}</p>
       <div class="row">${pickButtons(p, i)}</div>
     </div></article>`)}</div>`;
-}
-/** Sur l'accueil : trois couvertures côte à côte ; toucher l'une ouvre ses actions. */
-function pickTiles(list) {
-  shownPicks = list;
-  return h`<div class="tiles">${list.map((p, i) => h`<button type="button" class="tile" data-act="pick-open" data-v="${i}">
-    ${cover(p.item, 'fill')}<span class="src">${sourceText(p)}</span><b>${label(p.item)}</b><span class="why">${p.reason}</span></button>`)}</div>`;
 }
 function pickSheet(i) {
   const p = shownPicks[i]; const b = p.item;
@@ -250,14 +244,59 @@ function goalBlock() {
     <p class="small soft" style="margin-top:8px">${msg}</p></section>`;
 }
 
-/** Les cinq derniers livres lus, le plus récent d'abord ; ceux lus autrefois, sans date, viennent après. */
-function lastRead() {
-  const read = state.books.filter((b) => b.status === 'lu').sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0) || b.addedAt - a.addedAt);
-  if (!read.length) return '';
+/** Les livres lus, le plus récent d'abord ; ceux lus autrefois, sans date, viennent après. */
+const readBooks = () => state.books.filter((b) => b.status === 'lu').sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0) || b.addedAt - a.addedAt);
+const starsOf = (n) => h`<span class="starline" role="img" aria-label="${n} sur 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
+function readRow(books) {
+  if (!books.length) return '';
   const year = new Date().getFullYear(); const { count } = stats(state.books, year);
-  return h`<section><div class="head"><h2>Derniers lus</h2><a class="headLink num" href="#/stats">${count ? `${count} en ${year}` : 'Stats'}</a></div>
-    <div class="lastRead">${read.slice(0, 5).map((b) => h`<a href="#/livre/${b.id}" aria-label="${label(b)}${b.rating ? `, ${b.rating} sur 5` : ', sans note'}">${cover(b, 'fill')}
-      <span>${b.rating ? h`<span class="starline">${'★'.repeat(b.rating)}<i>${'★'.repeat(5 - b.rating)}</i></span>` : 'À noter'}</span></a>`)}</div></section>`;
+  return h`<section><div class="head"><h2>Lus avant</h2><a class="headLink num" href="#/stats">${count ? `${count} en ${year}` : 'Stats'}</a></div>
+    <div class="lastRead">${books.map((b) => h`<a href="#/livre/${b.id}" aria-label="${label(b)}${b.rating ? `, ${b.rating} sur 5` : ', sans note'}">${cover(b, 'fill')}
+      <span>${b.rating ? starsOf(b.rating) : 'À noter'}</span></a>`)}</div></section>`;
+}
+/** Les propositions qui ne sont pas dans le fil ; toucher l'une ouvre ses actions. */
+const ideaRow = (list) => (list.length ? h`<section><h2>Autres idées</h2><div class="ideas">${list.map((p) => h`<button type="button" class="idea" data-act="pick-open" data-v="${shownPicks.indexOf(p)}" ${tinted(p.item)}>
+  ${cover(p.item)}<span><b>${label(p.item)}</b><span class="small">${sourceText(p)}</span></span></button>`)}</div></section>` : '');
+
+// Le fil : le dernier livre lu, la lecture en cours et la première proposition. Un livre est au centre, l'écran prend sa couleur.
+let thread = [];
+/** La lecture en cours est au centre par défaut, sinon la proposition, sinon le dernier lu. */
+const threadAt = () => { const at = (role) => thread.findIndex((x) => x.role === role); return Math.max(0, [ui.fil, 'cur', 'next', 'lu'].map(at).find((i) => i >= 0) ?? 0); };
+const subtitle = (b) => [b.series && b.volume != null && b.title && b.title !== label(b) && b.title, ...(b.authors || [])].filter(Boolean).join(', ');
+function threadPanel({ role, book: b, pick }) {
+  const title = (tag) => h`<h1>${label(b)}</h1><p class="who1"><b>${tag}</b>${subtitle(b) && `, ${subtitle(b)}`}</p>`;
+  if (role === 'cur') {
+    return h`${title('En cours')}<div class="bar" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress(b)}"><i style="width:${progress(b)}%"></i></div>
+      <p class="ends num">${b.unit === 'pages' && b.page ? h`<span>Page ${b.page}${b.pages ? ` sur ${b.pages}` : ''}</span>` : h`<span></span>`}<span>${progress(b)} %</span></p>
+      <div class="pair"><button class="btn main" data-act="progress" data-v="${b.id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${b.id}">J’ai fini</button></div>`;
+  }
+  if (role === 'lu') {
+    return h`${title(b.finishedAt ? `Lu le ${new Date(b.finishedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Lu')}
+      <p class="say">${b.rating ? starsOf(b.rating) : 'Pas encore de note.'} ${b.review}</p>
+      <div class="pair"><a class="btn main" href="#/livre/${b.id}">${b.rating ? 'Voir la fiche' : 'Noter'}</a><button class="btn" data-act="all-read">Tous mes lus</button></div>`;
+  }
+  return h`${title(sourceText(pick))}<p class="say">${pick.reason}</p><div class="pair">${pickButtons(pick, shownPicks.indexOf(pick))}</div>`;
+}
+function threadBlock(others) {
+  const at = threadAt();
+  const under = { cur: () => 'En cours', lu: ({ book: b }) => (b.rating ? starsOf(b.rating) : 'À noter'), next: ({ pick }) => SOURCES[pick.source] };
+  return h`<section class="hero filHero" ${tinted(thread[at].book)}>
+    <div class="fil">${thread.map((x, i) => h`<button type="button" data-act="fil" data-v="${i}" style="--at:${i - at}" aria-pressed="${i === at}" aria-label="${{ lu: 'Dernier lu', cur: 'En cours', next: 'Pour la suite' }[x.role]} : ${label(x.book)}">
+      ${cover(x.book, 'mid')}<span class="under" aria-hidden="true">${under[x.role](x)}</span></button>`)}</div>
+    <div class="filPanel" aria-live="polite">${threadPanel(thread[at])}</div>
+    ${others.map((b) => h`<button type="button" class="alsoRow" data-act="progress" data-v="${b.id}" aria-label="Mettre à jour ${label(b)}, ${progress(b)} %">${cover(b, 'mini')}<b>${label(b)}</b><span class="num">${progress(b)} %</span></button>`)}
+  </section>`;
+}
+/** Amène un livre au centre sans redessiner la page, pour que les couvertures glissent. */
+function moveThread(i) {
+  const hero = $('.filHero', view); const x = thread[i];
+  if (!hero || !x) return;
+  ui.fil = x.role;
+  hero.querySelectorAll('.fil button').forEach((el, n) => { el.style.setProperty('--at', n - i); el.setAttribute('aria-pressed', n === i); });
+  Object.entries(tint(x.book.cover, tintName(x.book))).forEach(([k, v]) => hero.style.setProperty(`--${k}`, v));
+  Object.assign(hero.dataset, { tint: x.book.cover || '', name: tintName(x.book) });
+  $('.filPanel', hero).innerHTML = put(threadPanel(x));
+  dressPage();
 }
 
 function home() {
@@ -270,19 +309,12 @@ function home() {
   const current = state.books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt);
   const stale = current.find((b) => Date.now() - b.updatedAt > 5 * DAY);
   const lastBackup = state.lastExport || state.createdAt;
-  const list = picks();
-  const [hero, ...others] = current;
-  const next = h`<section>${hero ? h`<h2>Et ensuite</h2>` : ''}${list.length ? pickTiles(list)
-    : h`<p class="soft">Rien à proposer pour l’instant. Ajoute des livres à ta pile ou note ceux que tu as lus.</p>`}</section>`;
-  return h`${hero ? h`<section class="hero" ${tinted(hero)}>
-      <a class="heroBook" href="#/livre/${hero.id}">${cover(hero, 'now')}<div><p class="small">En cours</p><h1>${label(hero)}</h1><p>${hero.series && hero.volume != null && hero.title && hero.title !== label(hero) ? `${hero.title}, ` : ''}${hero.authors.join(', ')}</p>
-        <div class="bar" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress(hero)}"><i style="width:${progress(hero)}%"></i></div>
-        <p class="ends num">${hero.unit === 'pages' && hero.page ? h`<span>Page ${hero.page}${hero.pages ? ` sur ${hero.pages}` : ''}</span>` : h`<span></span>`}<span>${progress(hero)} %</span></p></div></a>
-      <div class="pair"><button class="btn main" data-act="progress" data-v="${hero.id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${hero.id}">J’ai fini</button></div>
-      ${others.map((b) => h`<button type="button" class="alsoRow" data-act="progress" data-v="${b.id}" aria-label="Mettre à jour ${label(b)}, ${progress(b)} %">${cover(b, 'mini')}<b>${label(b)}</b><span class="num">${progress(b)} %</span></button>`)}
-    </section>` : h`<h1>Que lire ensuite ?</h1>`}
+  const list = picks(); shownPicks = list;
+  const [hero, ...others] = current; const read = readBooks();
+  thread = [read[0] && { role: 'lu', book: read[0] }, hero && { role: 'cur', book: hero }, list[0] && { role: 'next', book: list[0].item, pick: list[0] }].filter(Boolean);
+  return h`${thread.length ? threadBlock(others) : h`<h1>Que lire ensuite ?</h1><p class="soft top">Rien à proposer pour l’instant. Ajoute des livres à ta pile ou note ceux que tu as lus.</p>`}
     ${stale && h`<p class="small soft top">${label(stale)} n’a pas bougé depuis ${n2(Math.floor((Date.now() - stale.updatedAt) / DAY), 'jour')}.</p>`}
-    ${hero ? '' : next}${lastRead()}${hero ? next : ''}
+    ${readRow(read.slice(1, 6))}${ideaRow(list.slice(1))}
     ${goalBlock()}
     ${Date.now() - lastBackup > 30 * DAY && h`<section class="card"><h3>Pense à sauvegarder</h3><p class="small soft" style="margin:4px 0 12px">Tes livres sont seulement sur ce téléphone.</p><button class="btn" data-act="export">Enregistrer une sauvegarde</button></section>`}`;
 }
@@ -805,6 +837,9 @@ const ACTIONS = {
   filter: (v) => { ui.filter = v; render(); },
   view: (v) => { prefs.view = v; savePrefs(); render(); },
   'pick-open': pickSheet,
+  // Toucher la couverture déjà au centre ouvre le livre.
+  fil: (v, el) => { const x = thread[v]; if (el.getAttribute('aria-pressed') !== 'true') moveThread(Number(v)); else if (x.pick && !x.pick.known) pickSheet(shownPicks.indexOf(x.pick)); else go(`livre/${x.book.id}`); },
+  'all-read': () => { ui.filter = 'lu'; ui.q = ''; go('livres'); },
   year: (v) => { ui.year = Number(v); ui.month = null; render(); },
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
   progress: progressSheet, finish, series: seriesSheet,
@@ -829,7 +864,7 @@ const ACTIONS = {
   'd-owned': (v, el) => { ui.draft.owned = v === '1'; press(el); },
   'd-genre': (v, el) => { const g = ui.draft.genres; ui.draft.genres = g.includes(v) ? g.filter((x) => x !== v) : [...g, v]; el.setAttribute('aria-pressed', !g.includes(v)); },
   'pick-start': (v) => {
-    const { item } = shownPicks[v]; setStatus(item.id, 'encours');
+    const { item } = shownPicks[v]; ui.fil = null; setStatus(item.id, 'encours');
     if (sheet.open) closeSheet(); else render();
     toast(`Bonne lecture : ${label(item)}.`); scrollTo(0, 0);
   },
@@ -892,7 +927,7 @@ document.addEventListener('change', (e) => {
 /** Les boutons prennent la couleur du livre affiché, sinon celle du livre en cours. */
 function dressPage(name = route().name, id = route().id) {
   const reading = state.books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  const b = (name === 'livre' && get(id)) || reading;
+  const b = (name === 'livre' && get(id)) || (name === '' && $('.filHero', view) && thread[threadAt()].book) || reading;
   const t = b && tint(b.cover, tintName(b)); const root = document.documentElement.style;
   if (t) { root.setProperty('--accent', t.light); root.setProperty('--on-accent', t.on); } else { root.removeProperty('--accent'); root.removeProperty('--on-accent'); }
   $('meta[name=theme-color]').content = t && $('.hero', view) ? t.deep : '#111113';
@@ -929,6 +964,17 @@ async function learnTints() {
   if (news) publishShelf();
 }
 
+// Glisser le doigt sur le fil fait passer au livre voisin.
+let swipe = null;
+view.addEventListener('touchstart', (e) => { swipe = e.touches.length === 1 && e.target.closest('.fil') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+view.addEventListener('touchend', (e) => {
+  if (!swipe) return;
+  const dx = e.changedTouches[0].clientX - swipe[0]; const dy = e.changedTouches[0].clientY - swipe[1]; swipe = null;
+  if (Math.abs(dx) < 35 || Math.abs(dx) < Math.abs(dy)) return;
+  e.preventDefault(); // sinon le geste compte aussi comme un toucher
+  moveThread(threadAt() - Math.sign(dx));
+});
+
 // ---------- Navigation ----------
 let last = null;
 function render() {
@@ -956,7 +1002,7 @@ function render() {
 }
 addEventListener('hashchange', () => {
   if (location.hash === last) return; // déjà affiché, par exemple au retour depuis le widget
-  if (sheet.open) closeSheet(); if (route().name !== 'fiche') ui.draft = null; render(); });
+  if (sheet.open) closeSheet(); if (route().name !== 'fiche') ui.draft = null; ui.fil = null; render(); });
 // Une autre fenêtre de l'appli a enregistré : on reprend sa version pour ne pas l'écraser.
 addEventListener('storage', (e) => { if (e.key === 'lecture:v1' && e.newValue) { try { Object.assign(state, emptyState(), readBackup(e.newValue)); render(); } catch { /* ignoré */ } } });
 // Appelées par l'appli Android : retour au premier plan, et bouton Retour.
