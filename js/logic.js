@@ -9,7 +9,7 @@ export const GENRES = [
 
 const DAY = 86400000;
 
-export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+export const norm = (s) => String(s ?? '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 export const bookKey = (b) => (b.series && b.volume != null
@@ -23,7 +23,7 @@ export const label = (b) => {
 };
 
 /** « One Piece, tome 3 : L'orage » → { series, volume, title } */
-const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+export const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
 export function parseTitle(raw) {
   const text = String(raw ?? '').replace(/\s+/g, ' ').replace(/\b([LDldQq]u?['’]) /g, '$1').trim()
     // « One Piece - Édition originale » et « Dune - Collector » restent One Piece et Dune.
