@@ -997,7 +997,7 @@ function coverFind() {
   const b = coverTarget(); if (!b) return;
   if (!navigator.onLine) { toast('Pas de réseau : réessaie avec une connexion.'); return; }
   endCamera(); sheet.dataset.kind = 'covers';
-  openSheet(h`<div class="stack"><h2>Chercher une couverture</h2><p class="small soft" id="covers-msg" role="status"></p>
+  openSheet(h`<div class="stack"><h2 tabindex="-1" autofocus style="outline:0">Chercher une couverture</h2><p class="small soft" id="covers-msg" role="status"></p>
     <div id="covers-fr" class="pickCovers"></div><h3 id="covers-more" hidden>Autres langues</h3><div id="covers-other" class="pickCovers"></div>
     <form id="covers" class="row" style="flex-wrap:nowrap"><input type="search" name="q" placeholder="Autre titre, auteur ou ISBN" aria-label="Autre titre, auteur ou ISBN" enterkeyhint="search" autocomplete="off"><button class="btn">Chercher</button></form>
     <button class="btn quiet wide" data-act="cover">Retour</button></div>`);
