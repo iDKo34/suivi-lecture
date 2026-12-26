@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,7 +39,7 @@ import org.json.JSONObject;
 /** Affiche l'appli web en plein écran et lui donne accès au widget, aux fichiers et à la caméra. */
 public class MainActivity extends Activity {
     static final Uri HOME = Uri.parse("https://idko34.github.io/suivi-lecture/");
-    private static final int FILE = 1, SAVE = 2, CAMERA = 3, KOBO = 4;
+    private static final int FILE = 1, SAVE = 2, CAMERA = 3, KOBO = 4, NOTIFY = 5;
 
     private FrameLayout root;
     WebView web; // lu par le test
@@ -73,6 +74,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "LectureNative");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
+        Reminder.plan(this); // un arrêt forcé de l'appli efface l'alarme
         if (state == null || web.restoreState(state) == null) web.loadUrl(target(getIntent()));
     }
 
@@ -249,6 +251,18 @@ public class MainActivity extends Activity {
             Covers.read(url, data -> runOnUiThread(() -> {
                 if (!isDestroyed()) web.evaluateJavascript("window.lectureImage && lectureImage(" + JSONObject.quote(url) + "," + JSONObject.quote(data) + ")", null);
             }));
+        }
+        /** Rappel de lecture. L'état est relu par la page au retour au premier plan, donc aussi après la demande d'autorisation. */
+        @JavascriptInterface public String reminderState() { return Reminder.state(MainActivity.this); }
+        @JavascriptInterface public void setReminder(String time, String days) { Reminder.set(MainActivity.this, time, days); }
+        @JavascriptInterface public void enableReminder(boolean on) {
+            Reminder.enable(MainActivity.this, on);
+            if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
+        }
+        @JavascriptInterface public void tryReminder() { Reminder.show(MainActivity.this); }
+        @JavascriptInterface public void notificationSettings() {
+            runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
         }
         @JavascriptInterface public void pinWidget() {
             runOnUiThread(() -> {

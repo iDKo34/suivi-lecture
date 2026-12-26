@@ -11,6 +11,8 @@
     <string name="finish">J’ai fini</string>
     <string name="save">Enregistrer</string>
     <string name="cancel">Annuler</string>
+    <string name="reminder_channel">Rappel de lecture</string>
+    <string name="reminder_title">C’est l’heure de lire</string>
     <string name="offline_title">Pas de réseau</string>
     <string name="offline_text">Le tout premier lancement a besoin d’internet. Ensuite, l’appli marche aussi hors ligne.</string>
     <string name="retry">Réessayer</string>

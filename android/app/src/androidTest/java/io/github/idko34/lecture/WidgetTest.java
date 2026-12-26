@@ -156,6 +156,39 @@ public class WidgetTest {
         in.runOnMainSync(a::finish);
     }
 
+    @Test public void prochainRappel() {
+        java.time.ZonedDateTime samedi = java.time.ZonedDateTime.parse("2026-12-26T21:00:00+01:00[Europe/Paris]");
+        assertEquals("déjà passé : le lendemain", samedi.plusDays(1), Reminder.next(samedi, "21:00", "[0,1,2,3,4,5,6]"));
+        assertEquals("plus tard le même jour", samedi.plusMinutes(5), Reminder.next(samedi, "21:05", "[6]"));
+        assertEquals("une semaine après", samedi.plusDays(7), Reminder.next(samedi, "21:00", "[6]"));
+        assertEquals("lundi", samedi.plusDays(2), Reminder.next(samedi, "21:00", "[1,3]"));
+        assertEquals("à la même heure après le passage à l'heure d'été", 21, Reminder.next(java.time.ZonedDateTime.parse("2027-03-27T21:00:00+01:00[Europe/Paris]"), "21:00", "[0]").getHour());
+        assertEquals("aucun jour", null, Reminder.next(samedi, "21:00", "[]"));
+    }
+
+    /** Autorisation, notification, puis appui dessus. essai.sh vérifie ensuite l'alarme, appli fermée et après redémarrage. */
+    @Test public void rappelDeLecture() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        js(a, "localStorage.setItem('lecture:v1', JSON.stringify({books:[{id:'thrawn',title:'Thrawn',authors:['Timothy Zahn'],status:'encours',pages:500,page:460,updatedAt:Date.now()}]})); location.hash='#/'; window.vieille = true; location.reload(); 0");
+        until(a, "!window.vieille && !!document.querySelector('h1') && !!window.lectureResume");
+        assertEquals("\"off\"", js(a, "LectureNative.reminderState()"));
+        js(a, "LectureNative.setReminder('21:00', '[0,1,2,3,4,5,6]'); LectureNative.enableReminder(true); 0");
+        shot("11-rappel-autorisation");
+        find(By.text(Pattern.compile("(?i)allow")), "autoriser les notifications").click();
+        until(a, "LectureNative.reminderState() === 'on'");
+        js(a, "LectureNative.tryReminder(); 0");
+        d.pressHome();
+        d.openNotification();
+        UiObject2 n = find(By.textStartsWith("Thrawn").textContains("il te reste 40 pages."), "la notification");
+        Thread.sleep(1500);
+        shot("12-rappel");
+        n.click();
+        until(a, "location.hash === '#/livre/thrawn'");
+        assertEquals("l'appli est devant", c.getPackageName(), d.getCurrentPackageName());
+        in.runOnMainSync(a::finish);
+    }
+
     @Test public void widgetEtAppliRestentAccordes() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");

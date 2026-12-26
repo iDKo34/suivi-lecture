@@ -43,4 +43,6 @@ Depuis la version 1.4, l'appli lit aussi une Kobo branchée au téléphone (`Kob
 
 Depuis la version 1.5, elle partage l'image du bilan ou l'ajoute à la galerie, et télécharge pour elle les couvertures que Google ne laisse pas lire à une page web.
 
+Depuis la version 1.6, elle envoie le rappel de lecture (`Reminder.java`) aux jours et à l'heure des Réglages, appli fermée ou téléphone redémarré. Dans un navigateur, le rappel passe toujours par l'agenda.
+
 La page web reste la référence. À chaque enregistrement elle publie les livres en cours au widget (`js/native.js`), et reprend à l'ouverture les avancées faites depuis l'écran d'accueil. GitHub Actions fabrique l'APK non signé et teste le widget sur un téléphone simulé. La clé de signature n'est pas dans ce dépôt.
