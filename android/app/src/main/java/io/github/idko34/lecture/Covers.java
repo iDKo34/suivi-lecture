@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.util.Base64;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -40,12 +41,31 @@ final class Covers {
             try {
                 Bitmap b = download(url.replaceFirst("-M\\.jpg$", "-L.jpg")); // la grande image d'Open Library
                 if (b == null) return;
-                float k = Math.min(1f, 600f / b.getHeight());
-                Bitmap small = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
-                File tmp = new File(c.getCacheDir(), "cover.tmp");
-                try (FileOutputStream out = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, out); }
-                if (tmp.renameTo(file(c, url))) BookWidget.refresh(c);
+                store(c, url, b);
             } catch (IOException ignored) { /* sans réseau, le widget garde son rectangle uni */ }
+        });
+    }
+
+    private static void store(Context c, String key, Bitmap b) throws IOException {
+        float k = Math.min(1f, 600f / b.getHeight());
+        Bitmap small = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+        File tmp = new File(c.getCacheDir(), "cover.tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) { small.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        if (tmp.renameTo(file(c, key))) BookWidget.refresh(c);
+    }
+
+    static boolean has(Context c, String key) { return file(c, key).exists(); }
+
+    /** Une photo prise dans l'appli : la page envoie l'image elle-même, « data:image/…;base64,… ». */
+    static void keep(Context context, String key, String data) {
+        Context c = context.getApplicationContext();
+        if (!key.startsWith("photo:") || data.length() > MAX_BYTES) return;
+        WORK.execute(() -> {
+            try {
+                byte[] raw = Base64.decode(data.substring(data.indexOf(',') + 1), Base64.DEFAULT);
+                Bitmap b = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+                if (b != null) store(c, key, b);
+            } catch (IOException | IllegalArgumentException ignored) { /* le widget garde la couverture dessinée */ }
         });
     }
 

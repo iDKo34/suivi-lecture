@@ -71,9 +71,12 @@ public class WidgetTest {
     @Test public void widgetEtAppliRestentAccordes() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");
+        // Une couverture photographiée pour le second livre : fond rouge, rond jaune.
+        js(a, "{ const k = document.createElement('canvas'); k.width = 400; k.height = 600; const x = k.getContext('2d'); x.fillStyle = '#b01818'; x.fillRect(0, 0, 400, 600);"
+                + "x.fillStyle = '#ffd040'; x.arc(200, 260, 120, 0, 7); x.fill(); localStorage.setItem('lecture:photo:saga', k.toDataURL('image/jpeg', 0.8)); 0 }");
         js(a, "localStorage.setItem('lecture:v1', JSON.stringify({books:["
                 + "{id:'dune',title:'Dune',authors:['Frank Herbert'],status:'encours',pages:120,page:80,cover:'https://covers.openlibrary.org/b/id/2137711-M.jpg',updatedAt:Date.now()-9e6},"
-                + "{id:'saga',title:'Saga',series:'Saga',volume:2,status:'encours',unit:'pct',pct:40,kind:'comic',updatedAt:Date.now()-9e7}]})); location.hash='#/'; location.reload()");
+                + "{id:'saga',title:'Saga',series:'Saga',volume:2,status:'encours',unit:'pct',pct:40,kind:'comic',cover:'photo:saga',updatedAt:Date.now()-9e7}]})); location.hash='#/'; location.reload()");
         until(a, "!!document.querySelector('.hero')");
         Thread.sleep(5000); // le temps de lire la couleur de la couverture
         js(a, "location.hash='#/reglages'");
@@ -82,6 +85,10 @@ public class WidgetTest {
         // Le site reconnaît la série quand le catalogue répond : « Dune » devient alors « Dune, tome 1 ».
         assertTrue(Shelf.current(c).title, Shelf.current(c).title.matches("Dune(, tome 1)?"));
         assertNotEquals("la page publie la couleur du livre", c.getColor(R.color.card), Shelf.current(c).deep);
+        android.graphics.Bitmap photo = Covers.cached(c, "photo:saga");
+        assertNotNull("la photo est donnée au widget", photo);
+        int red = photo.getPixel(10, 10);
+        assertTrue("la photo garde ses couleurs", android.graphics.Color.red(red) > 150 && android.graphics.Color.green(red) < 60);
         js(a, "document.querySelector('[data-act=pin-widget]').click()");
         find(By.text(Pattern.compile("(?i)add( automatically| to home screen)?")), "ajout du widget").click();
         Thread.sleep(3000);
