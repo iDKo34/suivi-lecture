@@ -38,7 +38,7 @@ const tinted = (b) => h`style="${vars(tint(b.cover, tintName(b)))}" data-tint="$
 /** L'image de remplacement : une couverture dessinée, avec le titre et l'auteur. */
 const placeholder = (b) => h`<span class="ph" aria-hidden="true"><b>${label(b)}</b><i>${b.authors?.[0]}</i></span>`;
 const img = (src) => h`<img src="${src}" alt="" loading="lazy">`;
-const cover = (b, size = '') => h`<div class="cover ${size}" ${tinted(b)}>${placeholder(b)}${photoSrc(b.cover) && img(photoSrc(b.cover))}${b.cover && size === 'big'
+const cover = (b, size = '') => h`<div class="cover ${size}" ${tinted(b)}>${placeholder(b)}${photoSrc(b.cover) && img(photoSrc(b.cover))}${b.cover && ['big', 'now'].includes(size)
   && /covers\.openlibrary\.org.*-M\.jpg$/.test(b.cover) ? img(b.cover.replace(/-M\.jpg$/, '-L.jpg')) : ''}</div>`;
 const hasCover = (b) => !!photoSrc(b.cover);
 const coverButton = (b, size) => h`<button type="button" class="coverBtn" data-act="cover" aria-label="${hasCover(b) ? 'Changer la couverture' : 'Ajouter une couverture'}">${cover(b, size)}
@@ -249,6 +249,16 @@ function goalBlock() {
     <p class="small soft" style="margin-top:8px">${msg}</p></section>`;
 }
 
+/** Les cinq derniers livres lus, le plus récent d'abord ; ceux lus autrefois, sans date, viennent après. */
+function lastRead() {
+  const read = state.books.filter((b) => b.status === 'lu').sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0) || b.addedAt - a.addedAt);
+  if (!read.length) return '';
+  const year = new Date().getFullYear(); const { count } = stats(state.books, year);
+  return h`<section><div class="head"><h2>Derniers lus</h2><a class="headLink num" href="#/stats">${count ? `${count} en ${year}` : 'Stats'}</a></div>
+    <div class="lastRead">${read.slice(0, 5).map((b) => h`<a href="#/livre/${b.id}" aria-label="${label(b)}${b.rating ? `, ${b.rating} sur 5` : ', sans note'}">${cover(b, 'fill')}
+      <span>${b.rating ? h`<span class="starline">${'★'.repeat(b.rating)}<i>${'★'.repeat(5 - b.rating)}</i></span>` : 'À noter'}</span></a>`)}</div></section>`;
+}
+
 function home() {
   if (!state.books.length) {
     return h`<h1>Commence par quelques livres</h1>
@@ -261,19 +271,17 @@ function home() {
   const lastBackup = state.lastExport || state.createdAt;
   const list = picks();
   const [hero, ...others] = current;
+  const next = h`<section>${hero ? h`<h2>Et ensuite</h2>` : ''}${list.length ? pickTiles(list)
+    : h`<p class="soft">Rien à proposer pour l’instant. Ajoute des livres à ta pile ou note ceux que tu as lus.</p>`}</section>`;
   return h`${hero ? h`<section class="hero" ${tinted(hero)}>
-      <a class="heroBook" href="#/livre/${hero.id}">${cover(hero, 'big')}<h1>${label(hero)}</h1><p>${hero.series && hero.volume != null && hero.title && hero.title !== label(hero) ? `${hero.title}, ` : ''}${hero.authors.join(', ')}</p></a>
-      <div class="bar" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress(hero)}"><i style="width:${progress(hero)}%"></i></div>
-      <p class="ends num">${hero.unit === 'pages' && hero.page ? h`<span>Page ${hero.page}${hero.pages ? ` sur ${hero.pages}` : ''}</span>` : h`<span></span>`}<span>${progress(hero)} %</span></p>
+      <a class="heroBook" href="#/livre/${hero.id}">${cover(hero, 'now')}<div><p class="small">En cours</p><h1>${label(hero)}</h1><p>${hero.series && hero.volume != null && hero.title && hero.title !== label(hero) ? `${hero.title}, ` : ''}${hero.authors.join(', ')}</p>
+        <div class="bar" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress(hero)}"><i style="width:${progress(hero)}%"></i></div>
+        <p class="ends num">${hero.unit === 'pages' && hero.page ? h`<span>Page ${hero.page}${hero.pages ? ` sur ${hero.pages}` : ''}</span>` : h`<span></span>`}<span>${progress(hero)} %</span></p></div></a>
       <div class="pair"><button class="btn main" data-act="progress" data-v="${hero.id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${hero.id}">J’ai fini</button></div>
+      ${others.map((b) => h`<button type="button" class="alsoRow" data-act="progress" data-v="${b.id}" aria-label="Mettre à jour ${label(b)}, ${progress(b)} %">${cover(b, 'mini')}<b>${label(b)}</b><span class="num">${progress(b)} %</span></button>`)}
     </section>` : h`<h1>Que lire ensuite ?</h1>`}
     ${stale && h`<p class="small soft top">${label(stale)} n’a pas bougé depuis ${n2(Math.floor((Date.now() - stale.updatedAt) / DAY), 'jour')}.</p>`}
-    ${others.length ? h`<section><h2>Aussi en cours</h2><div class="stack">${others.map((b) => h`<article class="also" ${tinted(b)}>
-      <a class="item" href="#/livre/${b.id}">${cover(b)}<div><h3>${label(b)}</h3><p class="small num">${progressText(b)}</p><div class="bar"><i style="width:${progress(b)}%"></i></div></div></a>
-      <div class="pair"><button class="btn" data-act="progress" data-v="${b.id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${b.id}">J’ai fini</button></div>
-    </article>`)}</div></section>` : ''}
-    <section>${hero ? h`<h2>Et ensuite</h2>` : ''}${list.length ? pickTiles(list)
-      : h`<p class="soft">Rien à proposer pour l’instant. Ajoute des livres à ta pile ou note ceux que tu as lus.</p>`}</section>
+    ${hero ? '' : next}${lastRead()}${hero ? next : ''}
     ${goalBlock()}
     ${Date.now() - lastBackup > 30 * DAY && h`<section class="card"><h3>Pense à sauvegarder</h3><p class="small soft" style="margin:4px 0 12px">Tes livres sont seulement sur ce téléphone.</p><button class="btn" data-act="export">Enregistrer une sauvegarde</button></section>`}`;
 }
