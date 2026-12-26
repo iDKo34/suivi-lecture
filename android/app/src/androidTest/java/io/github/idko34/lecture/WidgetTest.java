@@ -79,7 +79,10 @@ public class WidgetTest {
         UiObject2 field = find(By.res(c.getPackageName(), "value"), "champ de page");
         shot("3-page");
         field.setText("101");
+        Thread.sleep(2000); // l'arrivée du clavier déplace la fenêtre : un appui trop tôt tombe à côté et la ferme
         find(By.text("Enregistrer"), "Enregistrer").click();
+        for (int i = 0; i < 20 && Shelf.current(c).value != 101; i++) Thread.sleep(250);
+        assertEquals("la page entrée est enregistrée", 101, Shelf.current(c).value);
         find(By.text("101 sur 120"), "page entrée");
 
         // La flèche passe au second livre, suivi en pourcentage.
