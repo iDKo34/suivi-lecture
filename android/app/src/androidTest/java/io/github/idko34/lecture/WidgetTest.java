@@ -57,10 +57,14 @@ public class WidgetTest {
     @Test public void googleBooksAccepteLaCle() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative");
-        js(a, "{ const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o); if (String(u).includes('googleapis.com')) window.essaiGoogle = r.status + ' ' + String(u).includes('key='); return r; }; "
-                + "import('/suivi-lecture/js/api.js').then((m) => m.search('Lanfeust de Troy')); 0 }");
-        until(a, "!!window.essaiGoogle");
-        assertEquals("\"200 true\"", js(a, "window.essaiGoogle"));
+        js(a, "window.essai = []; window.vraiFetch = window.fetch; window.fetch = (u, o) => { const p = window.vraiFetch(u, o);"
+                + " if (String(u).includes('googleapis.com')) p.then((r) => essai.push(r.status + (String(u).includes('key=') ? ' avec clé' : ' sans clé')), (e) => essai.push(String(e))); return p; };"
+                + " location.hash = '#/ajouter'; 0");
+        until(a, "!!document.querySelector('#search')");
+        js(a, "document.querySelector('#search').q.value = 'Lanfeust de Troy'; document.querySelector('#search').requestSubmit(); 0");
+        until(a, "essai.length > 0 && !!document.querySelector('#results .item')");
+        shot("8-recherche");
+        assertEquals("\"200 avec clé\"", js(a, "essai[0]"));
         in.runOnMainSync(a::finish);
     }
 
