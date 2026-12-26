@@ -636,7 +636,8 @@ function coverFile() {
   };
   input.click();
 }
-function setCover(next) {
+async function setCover(next) {
+  if (isPhoto(next)) await learn(next, photoSrc(next)); // la couleur d'abord : écran et widget changent en même temps que l'image
   if (route().name === 'fiche') { ui.draft.cover = next; closeSheet(); return; } // enregistrée avec la fiche
   const { id } = route(); const old = get(id).cover;
   // `updatedAt` ne bouge pas : ce n'est pas une lecture.
