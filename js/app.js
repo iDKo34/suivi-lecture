@@ -33,7 +33,7 @@ const h = (parts, ...vals) => new Html(parts.reduce((out, p, i) => out + p + (i 
 const ICONS = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', books: 'M5 4h4v16H5zM9 6h4v14H9zM14 6.5l3.6-1 3.4 14-3.6 1z', plus: 'M12 5v14M5 12h14',
   stats: 'M5 20v-7M12 20V5M19 20v-11', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', scan: 'M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M16.500 9v6',
-  bag: 'M6 8h12l1 12H5zM9 8V7a3 3 0 0 1 6 0v1', check: 'M5 12l5 5 9-11', help: 'M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18v.01',
+  flash: 'M13 3L5 14h6l-1 7 8-11h-6z', bag: 'M6 8h12l1 12H5zM9 8V7a3 3 0 0 1 6 0v1', check: 'M5 12l5 5 9-11', help: 'M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18v.01',
   back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', photo: 'M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM15.200 13a3.200 3.200 0 1 1-6.400 0a3.200 3.200 0 1 1 6.400 0',
 };
 const icon = (n) => h`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
@@ -746,7 +746,7 @@ function shopWant(v) {
 let shopSeen = null; // { kind, book, isbn, raw, undo }
 function shopScan() {
   shopSeen = null;
-  openSheet(h`<div class="shopScan"><div class="video"><video playsinline muted></video></div><p class="soft small" id="scan-msg" tabindex="-1" autofocus aria-live="polite">Place le code-barres du livre dans le cadre.</p><div id="shop-answer" aria-live="polite"></div>
+  openSheet(h`<div class="shopScan"><div class="video"><video playsinline muted></video><button type="button" class="torch" data-act="torch" aria-pressed="false" aria-label="Flash" hidden>${icon('flash')}</button></div><p class="soft small" id="scan-msg" tabindex="-1" autofocus aria-live="polite">Place le code-barres du livre dans le cadre.</p><div id="shop-answer" aria-live="polite"></div>
     <form id="isbn" class="row" style="flex-wrap:nowrap"><input name="isbn" inputmode="numeric" placeholder="Ou tape l’ISBN" aria-label="ISBN"><button class="btn">Valider</button></form><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
   sheet.dataset.kind = 'shop'; runCamera(shopLook, { keep: true });
 }
@@ -1418,16 +1418,21 @@ function afterFinish(id) {
 }
 
 function scanSheet() {
-  openSheet(h`<div class="stack"><h2>Scanner le code-barres</h2><div class="video"><video playsinline muted></video></div><p class="soft small" id="scan-msg" aria-live="polite">Place le code-barres du dos du livre dans le cadre.</p>
+  openSheet(h`<div class="stack"><h2>Scanner le code-barres</h2><div class="video"><video playsinline muted></video><button type="button" class="torch" data-act="torch" aria-pressed="false" aria-label="Flash" hidden>${icon('flash')}</button></div><p class="soft small" id="scan-msg" aria-live="polite">Place le code-barres du dos du livre dans le cadre.</p>
     <form id="isbn" class="row" style="flex-wrap:nowrap"><input name="isbn" inputmode="numeric" placeholder="Ou tape l’ISBN" aria-label="ISBN"><button class="btn">Valider</button></form><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
   sheet.dataset.kind = 'scan'; runCamera(foundIsbn);
+}
+let setTorch = null; // allume ou éteint le flash de la caméra ouverte
+async function toggleTorch(v, el) {
+  const on = el.getAttribute('aria-pressed') !== 'true';
+  try { await setTorch(on); el.setAttribute('aria-pressed', on); } catch { el.hidden = true; const msg = $('#scan-msg'); if (msg) msg.textContent = 'Le flash ne répond pas sur ce téléphone.'; }
 }
 /** Lit les codes-barres dans la vidéo du panneau ; `keep` : la caméra reste ouverte après un livre. */
 async function runCamera(onBook, { keep = false } = {}) {
   const video = $('video', sheet);
   try {
     const stop = await startScan(video, (isbn) => { if (!keep) stopScan = null; navigator.vibrate?.(60); const msg = $('#scan-msg'); if (keep && msg) msg.textContent = 'Passe au livre suivant quand tu veux.'; onBook(isbn); },
-      () => { const msg = $('#scan-msg'); if (msg) msg.textContent = 'Ce code-barres n’est pas un ISBN. Vise celui qui commence par 978 ou 979.'; }, { keep });
+      () => { const msg = $('#scan-msg'); if (msg) msg.textContent = 'Ce code-barres n’est pas un ISBN. Vise celui qui commence par 978 ou 979.'; }, { keep, onTorch: (set) => { const b = $('.torch', sheet); if (b && video.isConnected) { setTorch = set; b.hidden = false; } } });
     if (sheet.open && video.isConnected) stopScan = stop; else stop();
   } catch (e) {
     const msg = $('#scan-msg'); if (!msg) return;
@@ -1715,7 +1720,7 @@ const ACTIONS = {
   'wall-share': () => sendWall(true), 'wall-save': () => sendWall(false), 'app-update': () => native.openUrl(APK),
   'update-check': checkUpdate, 'update-install': installUpdate,
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
-  'shop-buy': shopToggle, 'shop-want': shopWant, 'shop-scan': shopScan, 'shop-take': shopTake, 'shop-other': () => { shopSeen = unknown(shopSeen.raw, shopSeen.isbn); paintShop(); },
+  torch: toggleTorch, 'shop-buy': shopToggle, 'shop-want': shopWant, 'shop-scan': shopScan, 'shop-take': shopTake, 'shop-other': () => { shopSeen = unknown(shopSeen.raw, shopSeen.isbn); paintShop(); },
   'shop-form': () => { const { raw, isbn } = shopSeen; closeSheet(); openForm({ ...(raw || { title: '', isbn }), copies: { papier: true } }); }, 'shop-undo': () => { shopSeen.undo(); shopSeen = null; paintShop(); },
   lend: lendSheet, returned,
   'lend-to': (v, el) => { $('#lend').to.value = v; press(el); },
