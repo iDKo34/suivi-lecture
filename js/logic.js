@@ -187,6 +187,59 @@ export function applyWidget(books, updates, days = []) {
   return changed;
 }
 
+// ---------- Temps de lecture ----------
+
+export const MIN_TIMED = 300; // secondes de lecture avant d'annoncer une vitesse
+const cleanSession = (s) => {
+  const whole = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+  if (!s || typeof s.id !== 'string' || !/^[\w-]{1,80}$/.test(s.id) || !whole(s.sec, 86400) || s.sec < 60 || !whole(s.from, 20000) || !whole(s.to, 20000) || !(s.at > 0 && s.at < 1e14)) return null;
+  return { id: s.id, at: s.at, sec: s.sec, from: s.from, to: s.to, unit: s.unit === 'pct' ? 'pct' : 'pages' };
+};
+/** Ajoute à `sessions` les séances finies sur le widget. Sans page d'arrivée (livre fini dans l'appli), celle de la fiche compte. */
+export function applySessions(sessions, books, list, days = []) {
+  let changed = false;
+  for (const s of Array.isArray(list) ? list : []) {
+    const b = books.find((x) => x.id === s?.id);
+    if (!b) continue;
+    const reached = s.unit === 'pct' ? (b.status === 'lu' ? 100 : b.pct) : (b.status === 'lu' && b.pages) || b.page;
+    const ok = cleanSession({ ...s, to: s.to ?? reached ?? s.from });
+    if (!ok) continue;
+    sessions.push(ok); markDay(days, ok.at); changed = true;
+  }
+  return changed;
+}
+/** Temps passé sur un livre et vitesse, dans l'unité de sa progression. `sec` et `read` : seulement les séances où il a avancé. */
+export function bookTime(sessions, b) {
+  const mine = sessions.filter((s) => s.id === b.id);
+  let sec = 0; let read = 0;
+  for (const s of mine) {
+    const by = s.unit === b.unit ? 1 : !b.pages ? 0 : b.unit === 'pct' ? 100 / b.pages : b.pages / 100;
+    const n = (s.to - s.from) * by;
+    if (n > 0) { sec += s.sec; read += n; }
+  }
+  const sure = sec >= MIN_TIMED && read > 0; const end = b.unit === 'pct' ? 100 : b.pages || 0; const at = (b.unit === 'pct' ? b.pct : b.page) || 0;
+  return { count: mine.length, total: mine.reduce((t, s) => t + s.sec, 0), sec, read, rate: sure ? (read * 3600) / sec : 0, left: sure && b.status === 'encours' && end > at ? ((end - at) * sec) / read : 0 };
+}
+/** Une année de séances ; la vitesse ne compte que les livres dont on connaît les pages. */
+export function yearTime(sessions, books, year) {
+  const mine = sessions.filter((s) => new Date(s.at).getFullYear() === year);
+  let sec = 0; let pages = 0;
+  for (const s of mine) {
+    const n = s.unit === 'pct' ? ((s.to - s.from) * (books.find((b) => b.id === s.id)?.pages || 0)) / 100 : s.to - s.from;
+    if (n > 0) { sec += s.sec; pages += n; }
+  }
+  return { count: mine.length, total: mine.reduce((t, s) => t + s.sec, 0), rate: sec >= MIN_TIMED ? (pages * 3600) / sec : 0 };
+}
+export function duration(sec) {
+  const m = Math.round(sec / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}\u00a0h${m % 60 ? `\u00a0${String(m % 60).padStart(2, '0')}` : ''}`;
+}
+/** Même arrondi que le widget (Timer.java). */
+export function about(sec) {
+  const step = sec < 3600 ? 5 : sec < 3 * 3600 ? 15 : sec < 20 * 3600 ? 30 : 60;
+  return duration(Math.max(1, Math.round(sec / 60 / step)) * step * 60);
+}
+
 // ---------- Goûts ----------
 
 function opinion(b) {
@@ -554,7 +607,7 @@ export function cleanBook(raw, now = Date.now()) {
 export const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function emptyState() {
-  return { version: 1, books: [], days: [], totals: {}, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
+  return { version: 1, books: [], days: [], sessions: [], totals: {}, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
 }
 export function cleanState(raw) {
   const base = emptyState();
@@ -566,6 +619,7 @@ export function cleanState(raw) {
     ...base,
     books: (Array.isArray(r.books) ? r.books : []).map((b) => cleanBook(b)).filter((b) => !seen.has(b.id) && seen.add(b.id)),
     days: [...new Set((Array.isArray(r.days) ? r.days : []).filter((d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d)))],
+    sessions: (Array.isArray(r.sessions) ? r.sessions : []).map(cleanSession).filter(Boolean),
     totals: numbers(r.totals, 9999), dismissed: numbers(r.dismissed, 1e14), goals: numbers(r.goals, 5000),
     reminder: { time: /^([01]\d|2[0-3]):[0-5]\d$/.test(r.reminder?.time) ? r.reminder.time : base.reminder.time, days },
     lastExport: date(r.lastExport), createdAt: date(r.createdAt) || base.createdAt,

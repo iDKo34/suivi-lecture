@@ -1,6 +1,6 @@
 import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes, absentTomes,
-  recommend, moods, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
+  recommend, moods, discoveryQueries, widgetBooks, applyWidget, applySessions, bookTime, yearTime, duration, about, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
   groupBooks, bySeries, pilesOf, FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
 } from './logic.js';
 import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress, reviewYear, undated, yearReview } from './bilan.js';
@@ -83,7 +83,8 @@ function publishShelf() {
   native.publish(widgetBooks(state.books).map((w) => {
     const b = get(w.id); const t = tint(b.cover, tintName(b));
     if (isPhoto(b.cover)) native.sharePhoto(b.cover, photoSrc(b.cover));
-    return { ...w, deep: hex(t.deep), light: hex(t.light), on: hex(t.on) };
+    const { sec, read } = bookTime(state.sessions, b);
+    return { ...w, sec, read, deep: hex(t.deep), light: hex(t.light), on: hex(t.on) };
   }));
 }
 function commit() {
@@ -93,7 +94,8 @@ function commit() {
 /** Reprend ce qui a été fait depuis le widget, avant tout affichage. */
 function syncWidget() {
   if (!native.isNative) return false;
-  const changed = applyWidget(state.books, native.takePending(), state.days);
+  const moved = applyWidget(state.books, native.takePending(), state.days);
+  const changed = applySessions(state.sessions, state.books, native.takeSessions(), state.days) || moved;
   if (changed) { save(); backupSoon(); }
   publishShelf();
   return changed;
@@ -801,11 +803,28 @@ function book(id) {
     ${b.status === 'encours' && h`<section><div class="head"><h2>Progression</h2><span class="num soft">${progressText(b)}</span></div>
       <div class="bar"><i style="width:${progress(b)}%"></i></div>
       <div class="pair top"><button class="btn main" data-act="progress" data-v="${id}">Mettre à jour</button><button class="btn" data-act="finish" data-v="${id}">J’ai fini</button></div></section>`}
+    ${timeBlock(b)}
     <section><h2>Ma note</h2>${starPicker(b.rating)}</section>
     <section><label class="f" for="review">Mon avis</label><textarea id="review" style="margin-top:6px" placeholder="Ce que tu en retiens">${b.review}</textarea></section>
     <div id="serie">${seriesBlock(b)}</div>
     <section><h2>Papier et epub</h2>${copyChips('copy', b)}</section>
     <section><button class="btn quiet danger" style="margin-left:-10px" data-act="delete" data-v="${id}">Supprimer ce livre</button></section>`;
+}
+
+const speed = (rate) => (rate < 10 ? dec(rate) : big(rate));
+function timeBlock(b) {
+  const t = bookTime(state.sessions, b);
+  if (!t.count) return '';
+  return h`<section><div class="head"><h2>Temps de lecture</h2><span class="num soft">${n2(t.count, 'séance')}</span></div>
+    <div class="cells"><div>Temps passé<b>${duration(t.total)}</b></div>${t.rate ? h`<div>${b.unit === 'pct' ? '% par heure' : 'Pages par heure'}<b>${speed(t.rate)}</b></div>` : ''}</div>
+    ${t.left ? h`<p class="top">Il te reste environ ${about(t.left)} de lecture.</p>` : ''}
+    <button class="btn quiet top" style="margin-left:-10px" data-act="session-drop" data-v="${b.id}">Effacer la dernière séance</button></section>`;
+}
+function dropSession(id) {
+  const i = state.sessions.findLastIndex((s) => s.id === id);
+  if (i < 0) return;
+  const [gone] = state.sessions.splice(i, 1); commit(); render();
+  toast(`Séance de ${duration(gone.sec)} effacée.`, () => { state.sessions.splice(i, 0, gone); commit(); render(); });
 }
 
 // ---------- Statistiques ----------
@@ -866,6 +885,7 @@ function tasteView() {
 function rhythmView() {
   const r = rhythm(state.books, ui.year); const goal = state.goals[ui.year]; const m = ui.month;
   const byPages = r.months.some((x) => x.pages); const val = (x) => (byPages ? x.pages : x.books.length); const max = Math.max(1, ...r.months.map(val));
+  const hours = yearTime(state.sessions, state.books, ui.year);
   const says = (x) => (byPages ? `${big(x.pages)} pages` : n2(x.books.length, 'livre'));
   return h`${statsHead(picker('year', finishYears().map((y) => [y, y]), ui.year))}
     <div class="figs"><div><b>${r.count}</b><span class="small soft">${r.count > 1 ? 'livres' : 'livre'}${goal ? ` sur ${goal}` : ''}</span></div><div><b>${big(r.pages)}</b><span class="small soft">pages</span></div>
@@ -875,6 +895,7 @@ function rhythmView() {
       <div class="months">${r.months.map((x, i) => h`<button type="button" data-act="month" data-v="${i}" aria-pressed="${m === i}" aria-label="${MONTHS[i]} : ${says(x)}">
         <span class="plot">${val(x) > 0 && (m == null ? val(x) === max : m === i) ? h`<span class="num">${big(val(x))}</span>` : ''}${val(x) > 0 && h`<i class="${m == null ? (val(x) === max ? '' : 'dim') : m === i ? '' : 'dim'}" style="height:${(val(x) / max) * 82}%"></i>`}</span><span>${MONTHS[i][0].toUpperCase()}</span></button>`)}</div>
       <p class="small soft" style="margin-top:8px" aria-live="polite">${m == null ? `Touche un mois pour voir ses livres.${byPages ? ' Les pages comptent le mois où le livre est fini.' : ''}` : `${MONTHS[m][0].toUpperCase()}${MONTHS[m].slice(1)} : ${r.months[m].books.length ? r.months[m].books.map(label).join(' ; ') : 'aucun livre fini'}.`}</p></section>` : h`<p class="empty">Aucun livre fini en ${ui.year} pour l’instant.</p>`}
+    ${hours.count ? h`<section><h2>Temps de lecture</h2><div class="cells"><div>${n2(hours.count, 'séance')}<b>${duration(hours.total)}</b></div>${hours.rate ? h`<div>Pages par heure<b>${speed(hours.rate)}</b></div>` : ''}</div></section>` : ''}
     ${calendarBlock()}
     ${r.durations.length ? h`<section><h2>Temps pour finir</h2><div class="cells">${r.durations.map((d) => h`<div>${swatch(d.kind)}${KINDS[d.kind]}<b>${n2(d.days, 'jour')}</b></div>`)}</div></section>` : ''}
     ${r.biggest && h`<section><h2>Tes records</h2><div class="records">${record(r.biggest, 'Le plus gros', `${r.biggest.pages} pages`)}${r.fastest && record(r.fastest.book, 'Le plus dévoré', `${r.fastest.speed} pages par jour`)}</div></section>`}
@@ -1110,7 +1131,7 @@ function backupNow() {
 function settings() {
   return h`<h1>Réglages</h1>
     <section><h2>Rappel de lecture</h2>${reminderBlock()}</section>
-    ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
+    ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.${native.timesReading && ' « Lire » lance le minuteur, qui calcule ta vitesse de lecture.'}</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
     <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button></section>
     ${state.books.length ? h`<section><h2>Vérifier mes livres</h2><p class="soft small">Compare tes fiches aux catalogues : titres, séries, auteurs, pages et couvertures. Tu choisis ensuite quoi corriger.</p><button class="btn top" data-act="verify">Vérifier mes livres</button></section>` : ''}
     <section><h2>Sauvegarde</h2>${backupBlock()}</section>
@@ -1438,7 +1459,7 @@ const press = (el) => { [...el.parentElement.children].forEach((c) => c.setAttri
 const paintStars = (el, n) => { const box = el.closest('.stars').parentElement; const old = el.closest('.stars'); old.outerHTML = starPicker(n); $(`[data-v="${n || 1}"]`, box.querySelector('.stars'))?.focus(); };
 
 const ACTIONS = {
-  close: closeSheet, 'pin-widget': () => native.pinWidget(), scan: scanSheet, export: exportData, import: importData, restore,
+  close: closeSheet, 'session-drop': dropSession, 'pin-widget': () => native.pinWidget(), scan: scanSheet, export: exportData, import: importData, restore,
   'backup-help': () => backupHelp(), 'backup-choose': () => native.openBackup(backupText()), 'backup-now': backupNow, 'backup-stop': () => { native.stopBackup(); render(); },
   back: () => { if (history.length > 1) history.back(); else go('livres'); },
   manual: () => openForm({ title: validIsbn(ui.searching) ? '' : ui.searching }),

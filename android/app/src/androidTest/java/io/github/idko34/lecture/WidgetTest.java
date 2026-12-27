@@ -299,6 +299,44 @@ public class WidgetTest {
         find(By.desc("Livre suivant"), "flèche").click();
         find(By.text("101 sur 120"), "retour au premier livre");
 
+        // Une séance : le temps remplace la page, la pause l'arrête, la fin demande la page.
+        shot("2b-widget-lire");
+        find(By.desc("Lancer le minuteur de lecture"), "Lire").click();
+        find(By.text(Pattern.compile("00:0[2-9]")), "le temps défile");
+        find(By.text("p.\u00a0101"), "la page reste visible");
+        shot("14-minuteur");
+        find(By.text("Pause"), "Pause").click();
+        find(By.text("Reprendre"), "Reprendre");
+        int stopped = Timer.get(c).seconds();
+        Thread.sleep(3000);
+        assertEquals("la pause arrête le temps", stopped, Timer.get(c).seconds());
+        find(By.text(Timer.clock(stopped)), "le temps figé");
+        shot("15-pause");
+        find(By.text("Reprendre"), "Reprendre").click();
+        find(By.text("Pause"), "Pause");
+        // On recule le départ de 24 minutes plutôt que d'attendre.
+        android.content.SharedPreferences kept = c.getSharedPreferences("timer", Context.MODE_PRIVATE);
+        kept.edit().putString("now", new org.json.JSONObject(kept.getString("now", "")).put("before", 24 * 60000).toString()).commit();
+        in.runOnMainSync(() -> BookWidget.refresh(c));
+        find(By.text(Pattern.compile("24:\\d\\d")), "24 minutes");
+        shot("16-minuteur-long");
+        find(By.text("Terminer"), "Terminer").click();
+        find(By.text("Tu as lu 24 minutes."), "fin de séance");
+        shot("17-fin-de-seance");
+        find(By.res(c.getPackageName(), "value"), "champ de page").setText("105");
+        Thread.sleep(2000);
+        find(By.text("Enregistrer"), "Enregistrer").click();
+        find(By.text("Séance enregistrée"), "résultat");
+        find(By.text("Il te reste environ 1\u00a0h\u00a030 de lecture."), "temps restant");
+        shot("18-vitesse");
+        org.json.JSONObject done = new org.json.JSONArray(kept.getString("done", "[]")).getJSONObject(0);
+        assertEquals("la séance attend l'appli", "dune 101 105 24", done.getString("id") + " " + done.getInt("from") + " " + done.getInt("to") + " " + done.getInt("sec") / 60);
+        find(By.text("Fermer"), "Fermer").click();
+        find(By.text("105 sur 120"), "page de fin de séance");
+        Shelf.set(c, "dune", 101); // la suite repart de la même page
+        in.runOnMainSync(() -> BookWidget.refresh(c));
+        find(By.text("101 sur 120"), "retour à 101");
+
         // Dernière page : le widget mène à la note.
         find(By.text("+10"), "+10").click();
         find(By.text("111 sur 120"), "111").getParent();

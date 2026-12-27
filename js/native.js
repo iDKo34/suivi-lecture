@@ -8,6 +8,11 @@ export const sharePhoto = (ref, data) => { if (bridge?.keepPhoto && data && !bri
 export function takePending() {
   try { return JSON.parse(bridge?.takePending() || '[]'); } catch { return []; }
 }
+/** Les séances du minuteur du widget, à partir de la version 1.7. */
+export function takeSessions() {
+  try { return JSON.parse(bridge?.takeSessions?.() || '[]'); } catch { return []; }
+}
+export const timesReading = !!bridge?.takeSessions;
 export const saveFile = (name, text, type) => bridge.saveFile(name, text, type);
 export const openUrl = (url) => (bridge ? bridge.openUrl(url) : window.open(url, '_blank', 'noopener'));
 /** L'appli Android lit elle-même la Kobo branchée, à partir de la version 1.4 ; sa réponse arrive dans `window.lectureKobo`. */

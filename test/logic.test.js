@@ -156,6 +156,22 @@ test('widget : livres publiés et avancées reprises', () => {
   assert.equal(books[0].page, 100); assert.equal(books[0].status, 'encours'); assert.equal(books[1].page, 0); assert.equal(books[2].pct, 9);
   assert.equal(L.applyWidget(books, [{ id: 'a', unit: 'pages', value: 1, at: NOW }]), false, 'une avancée plus vieille que la fiche est ignorée');
 });
+test('minuteur : séances reprises, vitesse et temps restant', () => {
+  const books = [mk({ title: 'A', id: 'a', status: 'encours', pages: 612, page: 230 }), mk({ title: 'B', id: 'b', status: 'lu', pages: 200, page: 200 }), mk({ title: 'C', id: 'c', status: 'encours', unit: 'pct', pct: 50, pages: 300 })];
+  const all = []; const days = []; const s = { id: 'a', unit: 'pages', from: 214, to: 230, sec: 1440, at: NOW };
+  assert.equal(L.applySessions(all, books, [s, { ...s, id: 'b', from: 180, to: null }, { ...s, id: 'zz' }, { ...s, sec: 20 }, null], days), true);
+  assert.deepEqual(all.map((x) => [x.id, x.to]), [['a', 230], ['b', 200]]); assert.equal(days.length, 1);
+  const t = L.bookTime(all, books[0]);
+  assert.equal(t.rate, 40); assert.equal(L.about(t.left), '9\u00a0h\u00a030');
+  assert.equal(L.bookTime(all, books[1]).left, 0, 'un livre fini n’a plus de temps restant');
+  L.applySessions(all, books, [{ ...s, id: 'c', from: 100, to: 130, sec: 3600 }, { ...s, id: 'c', from: 50, to: 50 }]);
+  const c = L.bookTime(all, books[2]);
+  assert.equal(Math.round(c.rate), 10, 'pages converties en pourcentage'); assert.equal(c.count, 2); assert.equal(c.sec, 3600, 'une séance sans avancer ne ralentit pas');
+  assert.equal(L.bookTime([{ ...s, sec: 120 }], books[0]).rate, 0, 'trop court pour une vitesse');
+  assert.equal(L.yearTime(all, books, new Date(NOW).getFullYear()).count, 4); assert.equal(L.yearTime(all, books, 1999).count, 0);
+  assert.deepEqual(L.cleanState({ sessions: all }).sessions, all); assert.deepEqual(L.cleanState({ sessions: [{ id: '<b>', sec: 90 }] }).sessions, []); assert.deepEqual(L.cleanState({}).sessions, []);
+  assert.equal(L.duration(3900), '1\u00a0h\u00a005'); assert.equal(L.about(60), '5 min');
+});
 test('couvertures photographiées : dans la sauvegarde, et rien d’autre', () => {
   const jpg = 'data:image/jpeg;base64,/9j/4AAQ=='; const books = [mk({ title: 'A', cover: 'photo:a-1' }), mk({ title: 'B', cover: 'photo:b' }), mk({ title: 'C', cover: 'photo:"><img>' })];
   assert.deepEqual(books.map((b) => b.cover), ['photo:a-1', 'photo:b', '']);
