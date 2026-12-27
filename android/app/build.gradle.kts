@@ -7,8 +7,8 @@ android {
         applicationId = "io.github.idko34.lecture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // La clé de signature n'est pas dans le dépôt : LECTURE_KEYSTORE et LECTURE_KEYSTORE_PASSWORD la désignent.
