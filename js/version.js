@@ -1,5 +1,5 @@
 // La version en ligne. À chaque mise en ligne : augmenter SITE ici et dans sw.js (un test compare les deux) et changer DATE ; APK seulement avec un nouvel APK.
-export const SITE = 26;
+export const SITE = 27;
 export const DATE = '2026-12-27';
 export const APK = '1.7';
 

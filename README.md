@@ -49,4 +49,6 @@ Depuis la version 1.6, elle envoie le rappel de lecture (`Reminder.java`) aux jo
 
 Depuis la version 1.7, elle sauvegarde toute seule (`Backup.java`) : un fichier choisi une fois par le sélecteur d'Android, dans Google Drive, est réécrit une minute après chaque changement, dès qu'il y a du réseau. L'appli n'accède à rien d'autre dans Drive. Un emplacement sur le téléphone est refusé.
 
+Depuis la version 1.8, elle montre des notifications à une date précise (`Notices.java`), comme le rappel d'un livre prêté. La page donne la liste par groupe (`setNotices`) et reprend les boutons touchés (`takeNoticeActs`).
+
 La page web reste la référence. À chaque enregistrement elle publie les livres en cours au widget (`js/native.js`), et reprend à l'ouverture les avancées faites depuis l'écran d'accueil. GitHub Actions fabrique l'APK non signé et teste le widget sur un téléphone simulé. La clé de signature n'est pas dans ce dépôt.
