@@ -378,7 +378,7 @@ function newsBlock() {
   return h`<section><h2>Nouveaux tomes</h2>${list.map((t) => {
     const name = `${t.series}, tome ${t.volume}`; const b = t.book || { ...tomeOf(t), title: name };
     return h`<div class="newTome"><a href="${rayLink('serie', t.key)}">${cover(b, 'row')}<span><b>${name}</b><span class="small ${t.out ? 'soft' : 'soon'}">${says(t)}</span></span></a>
-      ${t.book ? h`<span class="small soft">À acheter</span>` : h`<button type="button" class="btn" data-act="tome-buy" data-v="${t.key}#${t.volume}" aria-label="Mettre ${name} à acheter">À acheter</button>`}</div>`; })}</section>`;
+      ${t.book ? h`<span class="small soft">Noté</span>` : h`<button type="button" class="btn" data-act="tome-buy" data-v="${t.key}#${t.volume}" aria-label="Mettre ${name} à acheter">À acheter</button>`}</div>`; })}</section>`;
 }
 const tomeOf = (t) => tomeItem(t.series, t.volume, t.near, found.series[t.key]);
 /** Change les idées sans redessiner le reste de l'accueil ; le bouton touché garde le focus. */
@@ -1099,7 +1099,7 @@ function newsSettings() {
   if (!native.noticesAllowed('sortie')) return h`<p class="soft small">Android bloque les notifications de Lecture. Les nouveaux tomes restent visibles sur l’accueil.</p><div class="row top"><button class="btn main" data-act="news-on">Autoriser</button><button class="btn" data-act="remind-settings">Réglages Android</button>${off}</div>`;
   const last = !n ? 'Ajoute un tome d’une série pour la suivre.' : error ? 'La BnF n’a pas répondu à la dernière recherche. L’appli réessaiera.' : at ? `Dernière recherche le ${fdate(at)}.` : 'La première recherche se fera dès que possible.';
   return h`<p class="soft small">Une notification le matin de la sortie. ${n ? `${n2(n, 'série suivie', 'séries suivies')}. ` : ''}${last}</p>
-    <p class="soft small top">Certains éditeurs n’annoncent pas leurs dates : leurs tomes sont alors signalés une à deux semaines après la sortie. Pour couper une série, ouvre-la puis touche « Gérer ».</p><div class="row top">${off}</div>`;
+    <p class="soft small top">Certains éditeurs n’annoncent pas leurs dates : leurs tomes sont alors signalés une à deux semaines après la sortie. Pour couper une série, ouvre-la puis touche «\u00a0Gérer\u00a0».</p><div class="row top">${off}</div>`;
 }
 /** Les états de `ui.update` : '', look, none, site, apk, load, offline, failed. */
 function updateBlock() {
