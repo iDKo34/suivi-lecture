@@ -23,6 +23,7 @@ Aucune étape de construction.
 | `js/photo.js` | Couvertures photographiées ou choisies : cadrage, stockage à part, sauvegarde |
 | `js/kobo.js` | Import d'une liseuse Kobo : lecture de sa base et rapprochement avec les livres |
 | `js/app.js` | Écrans et actions |
+| `js/version.js` | Version en ligne et bouton « Vérifier les mises à jour » ; à augmenter à chaque mise en ligne, avec `sw.js` |
 | `sw.js` | Fonctionnement hors ligne ; ajouter ici tout nouveau fichier |
 
 La clé Google Books de `js/api.js` est visible, et c'est voulu : Google la limite à l'API Books et à l'adresse https://idko34.github.io/suivi-lecture/ (projet « Lecture » de Google Cloud, sans facturation). Une copie servie ailleurs, même en local, n'a donc que les résultats d'Open Library.
@@ -35,7 +36,7 @@ La clé Google Books de `js/api.js` est visible, et c'est voulu : Google la limi
 
 ## Appli Android
 
-`android/` contient une petite appli qui affiche la version en ligne et ajoute un widget « Livre en cours ». Une mise à jour du site suffit pour l'appli ; seul un changement dans `android/` demande un nouvel APK (augmenter `versionCode`).
+`android/` contient une petite appli qui affiche la version en ligne et ajoute un widget « Livre en cours ». Une mise à jour du site suffit pour l'appli ; seul un changement dans `android/` demande un nouvel APK (augmenter `versionCode` et `versionName`, puis `APK` dans `js/version.js` quand il est en ligne).
 
 APK signé à installer : [lecture.apk](https://idko34.github.io/suivi-lecture/lecture.apk).
 

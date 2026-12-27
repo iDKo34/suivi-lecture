@@ -264,6 +264,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void notificationSettings() {
             runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
         }
+        /** Version installée, comparée par la page à celle en ligne. */
+        @JavascriptInterface public String version() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+            catch (PackageManager.NameNotFoundException e) { throw new IllegalStateException(e); }
+        }
         @JavascriptInterface public void pinWidget() {
             runOnUiThread(() -> {
                 AppWidgetManager m = AppWidgetManager.getInstance(MainActivity.this);

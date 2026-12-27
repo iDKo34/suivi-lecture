@@ -31,4 +31,6 @@ export const reminderState = () => bridge.reminderState();
 export const enableReminder = (on) => bridge.enableReminder(on);
 export const tryReminder = () => bridge.tryReminder();
 export const notificationSettings = () => bridge.notificationSettings();
+/** Version installée de l'appli Android. Jusqu'à la 1.6 elle ne la donne pas : on la déduit de ce qu'elle sait faire. */
+export const version = () => (bridge?.version ? bridge.version() : reminds ? '1.6' : sendsImage ? '1.5' : readsKobo ? '1.4' : '1.3');
 export const pinWidget = () => bridge.pinWidget();

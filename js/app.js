@@ -12,6 +12,7 @@ import { corrections, untangle, changes } from './verif.js';
 import { isbn10, isbn13 } from './bnf.js';
 import { startScan } from './scan.js';
 import * as native from './native.js';
+import * as version from './version.js';
 import * as kobo from './kobo.js';
 import { tint, learn, learned, unreadable, hex } from './teinte.js';
 import { photoSrc, newPhoto, keepPhoto, prunePhotos, photosOf, restorePhotos, openImage, openCamera, snapshot, cropper } from './photo.js';
@@ -235,7 +236,7 @@ const unescapeUrl = (s) => { try { return decodeURIComponent(s); } catch { retur
 const route = () => { const [name = '', id = '', sub = ''] = location.hash.replace(/^#\/?/, '').split('/'); return { name, id, sub: unescapeUrl(sub) }; };
 const go = (path) => { if (location.hash === `#/${path}`) render(); else location.hash = `#/${path}`; };
 
-const ui = { q: '', year: new Date().getFullYear(), month: null, sview: 'profil', taste: 'tout', by: 'genre', all: false, cal: 0, fil: null, mood: 'tout', from: 0, results: null, searching: '', error: '', draft: null };
+const ui = { q: '', year: new Date().getFullYear(), month: null, sview: 'profil', taste: 'tout', by: 'genre', all: false, cal: 0, fil: null, mood: 'tout', from: 0, update: '', results: null, searching: '', error: '', draft: null };
 let shownPicks = [];
 
 const SOURCES = { suite: 'Suite de série', pile: 'Dans ta pile', decouverte: 'À découvrir' };
@@ -980,6 +981,30 @@ function reminderBlock() {
   if (on === 'blocked') return h`<p class="soft small">Android bloque les notifications de Lecture. Autorise-les pour recevoir le rappel.</p>${when}<div class="row top"><button class="btn main" data-act="remind-settings">Ouvrir les réglages Android</button><button class="btn" data-act="remind-off">Désactiver</button></div>`;
   return h`<p class="soft small">${r.days.length ? 'Notifications activées. Touche celle que tu reçois pour ouvrir ton livre.' : 'Choisis au moins un jour pour recevoir le rappel.'}</p>${when}<div class="row top"><button class="btn" data-act="remind-try">Voir un exemple</button><button class="btn" data-act="remind-off">Désactiver</button></div>`;
 }
+/** Les états de `ui.update` : '', look, none, site, apk, load, offline, failed. */
+function updateBlock() {
+  const u = ui.update; const busy = u === 'look' || u === 'load';
+  const text = {
+    look: 'Recherche en cours…', none: 'Tout est à jour.', site: 'Une nouvelle version est prête. Tes livres restent en place.', load: 'Installation en cours…',
+    apk: 'Une nouvelle version de l’appli Android est à installer par-dessus l’ancienne. Tes livres restent en place.',
+    offline: 'Impossible de vérifier. Regarde ta connexion, puis réessaie.', failed: 'La mise à jour n’a pas pu être téléchargée. Regarde ta connexion, puis réessaie.',
+  }[u];
+  const [act, name] = u === 'site' || u === 'load' || u === 'failed' ? ['update-install', 'Mettre à jour'] : u === 'apk' ? ['app-update', 'Télécharger la mise à jour'] : ['update-check', 'Vérifier les mises à jour'];
+  return h`<p class="soft small">Version du ${fdate(`${version.DATE}T12:00`)}${native.isNative && `, appli Android ${native.version()}`}.</p><p class="small top" role="status">${text}</p>
+    <button class="btn top ${act !== 'update-check' && 'main'}" data-act="${act}" ${busy && 'disabled'}>${name}</button>`;
+}
+function showUpdate(u) { ui.update = u; const el = $('#update'); if (el) el.innerHTML = put(updateBlock()); }
+async function checkUpdate() {
+  showUpdate('look');
+  try {
+    const { site, apk } = await version.online();
+    showUpdate(site > version.SITE ? 'site' : native.isNative && version.newer(apk, native.version()) ? 'apk' : 'none');
+  } catch { showUpdate('offline'); }
+}
+async function installUpdate() {
+  showUpdate('load');
+  try { await version.install(); location.reload(); } catch { showUpdate('failed'); }
+}
 function settings() {
   return h`<h1>Réglages</h1>
     <section><h2>Rappel de lecture</h2>${reminderBlock()}</section>
@@ -989,6 +1014,7 @@ function settings() {
     <section><h2>Sauvegarde</h2><p class="soft small">Tes livres sont seulement sur ce téléphone. ${state.lastExport ? `Dernière sauvegarde le ${fdate(state.lastExport)}.` : 'Aucune sauvegarde pour l’instant.'}</p>
       <div class="row top"><button class="btn main" data-act="export">Enregistrer une sauvegarde</button><button class="btn" data-act="import">Reprendre une sauvegarde</button></div></section>
     ${Object.keys(state.dismissed).length ? h`<section><h2>Conseils écartés</h2><p class="soft small">Un livre écarté revient au bout de 30 jours.</p><button class="btn top" data-act="undismiss">Tout proposer à nouveau</button></section>` : ''}
+    <section><h2>Mises à jour</h2><div id="update">${updateBlock()}</div></section>
     <section><p class="small soft">${n2(state.books.length, 'livre')} sur ce téléphone. Infos des livres : BnF, Open Library et Google Books.</p></section>`;
 }
 
@@ -1335,6 +1361,7 @@ const ACTIONS = {
   'read-in': (v, el) => answerYear([v], el.dataset.yes ? reviewYear() : 0), 'read-none': () => answerYear(undated(state.books).map((b) => b.id), 0),
   story: (v) => { if (v === 'close') leaveStory(); else storyTo(tale.step + Number(v)); }, 'story-again': () => storyTo(0),
   'wall-share': () => sendWall(true), 'wall-save': () => sendWall(false), 'app-update': () => native.openUrl(APK),
+  'update-check': checkUpdate, 'update-install': installUpdate,
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
   progress: progressSheet, finish, series: seriesSheet,
   kobo: koboStart, 'kobo-read': () => koboRead(), 'kobo-choose': () => koboRead(true), 'kobo-file': koboFile, 'kobo-apply': koboApply,
