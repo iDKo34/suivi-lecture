@@ -1,7 +1,7 @@
 import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes,
   recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
-  FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
+  groupBooks, bySeries, pilesOf, FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
 } from './logic.js';
 import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress, reviewYear, undated, yearReview } from './bilan.js';
 import { drawWall } from './mur.js';
@@ -231,10 +231,11 @@ async function refreshFound() {
 
 // ---------- Pages ----------
 const TABS = [['', 'home', 'Accueil'], ['livres', 'books', 'Livres'], ['ajouter', 'plus', 'Ajouter'], ['stats', 'stats', 'Stats'], ['reglages', 'gear', 'Réglages']];
-const route = () => { const [name = '', id = ''] = location.hash.replace(/^#\/?/, '').split('/'); return { name, id }; };
+const unescapeUrl = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+const route = () => { const [name = '', id = '', sub = ''] = location.hash.replace(/^#\/?/, '').split('/'); return { name, id, sub: unescapeUrl(sub) }; };
 const go = (path) => { if (location.hash === `#/${path}`) render(); else location.hash = `#/${path}`; };
 
-const ui = { filter: 'tous', q: '', year: new Date().getFullYear(), month: null, sview: 'profil', taste: 'tout', by: 'genre', all: false, cal: 0, fil: null, results: null, searching: '', error: '', draft: null };
+const ui = { q: '', year: new Date().getFullYear(), month: null, sview: 'profil', taste: 'tout', by: 'genre', all: false, cal: 0, fil: null, results: null, searching: '', error: '', draft: null };
 let shownPicks = [];
 
 const SOURCES = { suite: 'Suite de série', pile: 'Dans ta pile', decouverte: 'À découvrir' };
@@ -371,28 +372,84 @@ function spine(b, link = true) {
 const shelf = (content) => h`<div class="shelf"><div class="rail">${content}</div></div>`;
 /** Ce qu'il reste à acheter : « À acheter », ou « Epub à acheter » quand l'autre format est déjà là. */
 const toBuy = (b) => { const copies = copiesOf(b); return b.owned ? Object.keys(copies).filter((f) => !copies[f]).map((f) => `${FORMATS[f]} à acheter`)[0] : 'À acheter'; };
-const tileOf = (b) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
-  <span class="state">${ui.filter === 'acheter' ? toBuy(b) : b.status === 'encours' ? h`<em class="num">${progress(b)} %</em>` : !b.owned ? 'À acheter' : b.rating ? starText(b.rating) : STATUSES[b.status]}</span></a>`;
-const bySeries = (a, b) => norm(a.series || a.title).localeCompare(norm(b.series || b.title)) || (a.volume ?? 0) - (b.volume ?? 0);
-const SHELVES = { encours: 'En cours', alire: 'À lire', lu: 'Lus', abandonne: 'Abandonnés' };
+const tileOf = (b, buying) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
+  <span class="state">${buying ? toBuy(b) : stateOf(b)}</span></a>`;
+const stateOf = (b) => (b.status === 'encours' ? h`<em class="num">${progress(b)} %</em>` : !b.owned ? 'À acheter' : b.rating ? starText(b.rating) : STATUSES[b.status]);
+const rayLink = (kind, key) => `#/livres/${kind}/${encodeURIComponent(key)}`;
+
+const SHELVES = { encours: 'En cours', alire: 'À lire', lu: 'Lus', abandonne: 'Abandonnés', acheter: 'À acheter' };
+const RAYS = { serie: 'Séries', genre: 'Genres', auteur: 'Auteurs', statut: 'Statut' };
+const GENRE_COLORS = {
+  Fantasy: '#7a3d63', 'Science-fiction': '#33488a', Policier: '#7a2a32', Horreur: '#4b3a75', Aventure: '#7a4a1f', Historique: '#2f4f62',
+  Romance: '#8a3558', Humour: '#6b5a16', 'Super-héros': '#1f5a80', Contemporain: '#2c5e58', Classique: '#5c4630', Essai: '#45515e',
+};
+/** Les rayons d'un onglet : [{ key, name, books }]. */
+function raysOf(kind) {
+  if (kind === 'genre') return groupBooks(state.books, (b) => b.genres, 'Sans genre');
+  if (kind === 'auteur') return groupBooks(state.books, (b) => b.authors, 'Sans auteur');
+  return Object.entries(SHELVES).map(([key, name]) => ({ key, name, books: state.books.filter((b) => (key === 'acheter' ? toBuy(b) : b.status === key)).sort(bySeries) })).filter((r) => r.books.length);
+}
+const readCount = (books) => books.filter((b) => b.status === 'lu').length;
+/** Une série en une seule vignette : ses couvertures empilées, et où j'en suis. */
+function pileOf({ key, name, books }) {
+  const all = seriesMap(state.books).get(key).books; const read = readCount(all); const total = Math.max(state.totals[key] || 0, all.length);
+  const now = all.find((b) => b.status === 'encours');
+  const says = now ? `Tome ${now.volume}, ${progress(now)} %` : read === total ? 'Tout lu' : read ? `${read} sur ${total} lus` : all.every((b) => b.status === 'abandonne') ? 'Abandonnée' : 'À lire';
+  return h`<a class="tile pile ${books.length > 2 ? 'thick' : ''}" href="${rayLink('serie', key)}" aria-label="${name}, ${n2(books.length, 'tome')}, ${says.toLowerCase()}" ${tinted(books[0])}>
+    <span class="stackOf">${cover(books[0], 'fill')}<b class="count num">${books.length}</b></span>
+    <span class="bar"><i style="width:${Math.round(100 * read / total)}%"></i></span><span class="state">${now ? h`<em class="num">${says}</em>` : says}</span></a>`;
+}
+const piled = (piles) => h`<div class="tiles ${piles.some((p) => p.books.length > 1) ? 'piled' : ''}">${piles.map((p) => (p.books.length > 1 ? pileOf(p) : tileOf(p.books[0])))}</div>`;
+/** Des livres en vignettes ; les tomes d'une même série tiennent dans une pile, sauf si `apart`. */
+const wall = (books, { apart, buying } = {}) => (prefs.view === 'etageres' ? h`${shelf(books.map((b) => spine(b)))}${books.some((b) => !b.owned) ? h`<p class="small soft" style="margin-top:14px">En pointillés : les livres à acheter.</p>` : ''}`
+  : apart ? h`<div class="tiles">${books.map((b) => tileOf(b, buying))}</div>` : piled(pilesOf(books)));
+const layoutSwitch = () => h`<div class="switch" role="group" aria-label="Affichage">${[['couvertures', 'Couvertures'], ['etageres', 'Étagères']].map(([k, t]) =>
+  h`<button type="button" data-act="view" data-v="${k}" aria-pressed="${(prefs.view === 'etageres') === (k === 'etageres')}">${t}</button>`)}</div>`;
+const section = (name, books) => (books.length ? h`<section><div class="head"><h2>${name[0]}</h2><span class="small soft">${name[1]}</span></div>${wall(books)}</section>` : '');
 
 function library() {
-  const q = norm(ui.q); const covers = prefs.view !== 'etageres';
-  const match = (b) => (ui.filter === 'tous' || (ui.filter === 'acheter' ? !!toBuy(b) : b.status === ui.filter))
-    && (!q || norm([b.title, b.series, ...b.authors].join(' ')).includes(q));
-  const list = state.books.filter(match).sort(bySeries);
-  const filters = [['tous', 'Tous'], ...Object.entries(SHELVES), ['acheter', 'À acheter']];
-  return h`<div class="head"><h1>Mes livres</h1><div class="switch" role="group" aria-label="Affichage">${[['couvertures', 'Couvertures'], ['etageres', 'Étagères']].map(([k, t]) =>
-    h`<button type="button" data-act="view" data-v="${k}" aria-pressed="${covers === (k === 'couvertures')}">${t}</button>`)}</div></div>
-    <input type="search" id="q" placeholder="Titre, série ou auteur" aria-label="Chercher dans mes livres" value="${ui.q}">
-    <div class="chips" style="margin-top:12px">${filters.map(([k, t]) => chip('filter', k, t, ui.filter === k))}</div>
-    ${Object.entries(SHELVES).map(([k, name]) => {
-      const books = list.filter((b) => b.status === k); if (!books.length) return '';
-      return h`<section><div class="head"><h2>${name}</h2><span class="small soft">${n2(books.length, 'livre')}</span></div>
-        ${covers ? h`<div class="tiles">${books.map(tileOf)}</div>` : shelf(books.map((b) => spine(b)))}</section>`;
-    })}
-    ${!covers && list.some((b) => !b.owned) ? h`<p class="small soft" style="margin-top:14px">En pointillés : les livres à acheter.</p>` : ''}
-    ${!list.length && h`<p class="empty">${state.books.length ? 'Aucun livre ne correspond.' : 'Ta bibliothèque est vide.'} <a class="btn" href="#/ajouter" style="margin-top:12px">Ajouter un livre</a></p>`}`;
+  const { id: kind, sub } = route();
+  if (sub && RAYS[kind]) return kind === 'serie' ? seriesPage(sub) : rayPage(kind, sub);
+  const q = norm(ui.q); const tab = RAYS[prefs.ray] ? prefs.ray : 'serie';
+  const top = h`<div class="head libHead"><h1>Mes livres</h1>${q || tab === 'serie' ? layoutSwitch() : ''}</div>
+    <input type="search" id="q" placeholder="Titre, série ou auteur" aria-label="Chercher dans mes livres" value="${ui.q}">`;
+  if (!state.books.length) return h`${top}<p class="empty">Ta bibliothèque est vide. <a class="btn" href="#/ajouter" style="margin-top:12px">Ajouter un livre</a></p>`;
+  if (q) {
+    const list = state.books.filter((b) => norm([b.title, b.series, ...b.authors].join(' ')).includes(q)).sort(bySeries);
+    return h`${top}${list.length ? section([n2(list.length, 'livre trouvé', 'livres trouvés'), ''], list)
+      : h`<p class="empty">Aucun livre ne correspond. <a class="btn" href="#/ajouter" style="margin-top:12px">Ajouter un livre</a></p>`}`;
+  }
+  return h`${top}<div class="switch rays" role="group" aria-label="Ranger par">${Object.entries(RAYS).map(([k, t]) =>
+    h`<button type="button" data-act="ray" data-v="${k}" aria-pressed="${k === tab}">${t}</button>`)}</div>${tab === 'serie' ? seriesTab() : tab === 'genre' ? genreTiles() : rayRows(tab)}`;
+}
+function seriesTab() {
+  const list = [...state.books].sort(bySeries); const inSeries = (b) => b.series && b.volume != null;
+  const series = list.filter(inSeries); const lone = list.filter((b) => !inSeries(b));
+  return h`${section(['Séries', n2(pilesOf(series).length, 'série')], series)}${section(['Livres seuls', n2(lone.length, 'livre')], lone)}`;
+}
+/** Une couverture par série, celles qui ont une image d’abord. */
+const faces = (books, n) => { const one = pilesOf([...books].sort(bySeries)).map((p) => p.books[0]); return [...one.filter(hasCover), ...one.filter((b) => !hasCover(b))].slice(0, n); };
+const genreTiles = () => h`<div class="genres">${raysOf('genre').map((r) => h`<a href="${rayLink('genre', r.key)}" ${GENRE_COLORS[r.name] ? h`style="background:${GENRE_COLORS[r.name]}"` : ''}>
+  <b>${r.name}</b><span>${n2(r.books.length, 'livre')}</span><span class="faces" aria-hidden="true">${faces(r.books, 2).map((b) => cover(b))}</span></a>`)}</div>`;
+const rayRows = (kind) => h`<div class="top">${raysOf(kind).map((r) => { const read = readCount(r.books);
+  return h`<a class="item" href="${rayLink(kind, r.key)}">${cover(faces(r.books, 1)[0], 'row')}<div><h3>${r.name}</h3>
+    <p class="small soft">${n2(r.books.length, 'livre')}${kind === 'statut' ? '' : read === r.books.length ? ', tout lu' : read ? `, ${n2(read, 'lu')}` : ''}</p></div></a>`; })}</div>`;
+const rayHead = (kind, name, sub, side) => h`<button class="btn quiet" style="margin-left:-10px" data-act="ray-back" data-v="${kind}">${icon('back')}${RAYS[kind]}</button>
+  <div class="head rayHead"><div><h1>${name}</h1><p class="soft">${sub}</p></div>${side}</div>`;
+function rayPage(kind, key) {
+  const r = raysOf(kind).find((x) => x.key === key);
+  if (!r) return h`${rayHead(kind, 'Rayon vide', 'Plus aucun livre ici.', '')}`;
+  const read = readCount(r.books);
+  // En cours et à acheter : on cherche un tome précis, pas une série.
+  const apart = kind === 'statut' && ['encours', 'acheter'].includes(key);
+  return h`${rayHead(kind, r.name, `${n2(r.books.length, 'livre')}${kind !== 'statut' && read ? `, ${n2(read, 'lu')}` : ''}`, layoutSwitch())}${wall([...r.books].sort(bySeries), { apart, buying: key === 'acheter' })}`;
+}
+function seriesPage(key) {
+  const s = seriesMap(state.books).get(key); if (!s) return h`${rayHead('serie', 'Série introuvable', 'Plus aucun tome ici.', '')}`;
+  const read = readCount(s.books); const total = state.totals[key]; const who = [...new Set(s.books.flatMap((b) => b.authors))].slice(0, 3).join(', ');
+  return h`${rayHead('serie', s.name, h`${who && h`${who}<br>`}${total ? `${read} lus sur ${total} tomes` : `${n2(s.books.length, 'tome')}, ${n2(read, 'lu')}`}`, h`<button class="btn quiet" data-act="series" data-v="${key}">Gérer</button>`)}
+    <div class="tiles four">${s.books.map((b) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
+      <span class="state"><b class="num">Tome ${b.volume}</b><br>${stateOf(b)}</span></a>`)}</div>`;
 }
 /** Tous les tomes d'une série, avec la place du prochain s'il n'est pas encore dans l'appli. */
 function seriesBlock(b) {
@@ -1230,12 +1287,14 @@ const ACTIONS = {
   right: rightSheet, 'right-use': useRight,
   verify: () => { if (navigator.onLine) verifyStart(); else toast('Pas de réseau : réessaie avec une connexion.'); }, 'verify-apply': verifyApply,
   edit: (v) => openForm({ ...get(v) }, v),
-  filter: (v) => { ui.filter = v; render(); },
+  ray: (v) => { prefs.ray = v; savePrefs(); render(); $(`[data-act=ray][data-v=${v}]`)?.focus({ preventScroll: true }); },
+  // Une page de rayon ouverte directement n'a pas de page précédente.
+  'ray-back': () => { if (history.length > 1) history.back(); else go('livres'); },
   view: (v) => { prefs.view = v; savePrefs(); render(); },
   'pick-open': pickSheet,
   // Toucher la couverture déjà au centre ouvre le livre.
   fil: (v, el) => { const x = thread[v]; if (el.getAttribute('aria-pressed') !== 'true') moveThread(Number(v)); else if (x.pick && !x.pick.known) pickSheet(shownPicks.indexOf(x.pick)); else go(`livre/${x.book.id}`); },
-  'all-read': () => { ui.filter = 'lu'; ui.q = ''; go('livres'); },
+  'all-read': () => { ui.q = ''; go('livres/statut/lu'); },
   sview: (v) => { ui.sview = v; render(); $(`[data-act=sview][data-v=${v}]`)?.focus({ preventScroll: true }); scrollTo(0, 0); },
   by: (v) => { ui.by = v; ui.all = false; render(); }, 'all-rows': () => { ui.all = !ui.all; render(); },
   cal: (v) => { ui.cal = Math.min(0, ui.cal + Number(v)); render(); },

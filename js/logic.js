@@ -260,6 +260,29 @@ export function seriesMap(books) {
   return map;
 }
 
+export const bySeries = (a, b) => norm(a.series || a.title).localeCompare(norm(b.series || b.title)) || (a.volume ?? 0) - (b.volume ?? 0);
+/** Range les livres par nom : un livre à deux noms est dans les deux groupes ; ceux qui n'en ont pas finissent sous `none`. */
+export function groupBooks(books, namesOf, none) {
+  const map = new Map(); const rest = [];
+  for (const b of books) {
+    const names = new Map((namesOf(b) || []).filter((n) => norm(n)).map((n) => [norm(n), n]));
+    if (!names.size) rest.push(b);
+    for (const [key, name] of names) { if (!map.has(key)) map.set(key, { key, name, books: [] }); map.get(key).books.push(b); }
+  }
+  const list = [...map.values()].sort((x, y) => x.key.localeCompare(y.key));
+  return rest.length ? [...list, { key: '-', name: none, books: rest }] : list;
+}
+/** Une pile par série, dans l'ordre reçu ; un livre hors série a la sienne. */
+export function pilesOf(books) {
+  const map = new Map();
+  for (const b of books) {
+    const inSeries = b.series && b.volume != null; const id = inSeries ? `s:${norm(b.series)}` : `b:${b.id}`;
+    if (!map.has(id)) map.set(id, { key: inSeries ? norm(b.series) : '', name: b.series, books: [] });
+    map.get(id).books.push(b);
+  }
+  return [...map.values()];
+}
+
 /**
  * Le tome à lire après le dernier tome lu ou en cours, ou null si la série est finie ou abandonnée.
  * `lists` : les tomes connus des catalogues, par série ({ closed, tomes }).

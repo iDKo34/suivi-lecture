@@ -163,3 +163,14 @@ test('les anciennes fiches et sauvegardes gardent leur format et leur possession
   assert.deepEqual(mk({ copies: { cd: true, epub: 'oui' }, format: 'epub' }).copies, { epub: true });
   assert.deepEqual(mk({ isbn: '9782070612758', isbns: ['9782070612758', 'faux', '9782266320542'] }).isbns, ['9782266320542']);
 });
+test('rayons : un livre à deux genres est dans les deux, sans genre à la fin', () => {
+  const books = [mk({ title: 'A' }), mk({ title: 'B', genres: ['Policier', 'Horreur'] }), mk({ title: 'C', genres: ['Horreur'] })];
+  const r = L.groupBooks(books, (b) => b.genres, 'Sans genre');
+  assert.deepEqual(r.map((g) => [g.name, g.books.map((b) => b.title).join('')]), [['Horreur', 'BC'], ['Policier', 'B'], ['Sans genre', 'A']]);
+  const same = L.groupBooks([mk({ authors: ['Émile Zola'] }), mk({ authors: ['Emile Zola'] })], (b) => b.authors, 'Sans auteur');
+  assert.equal(same.length, 1); assert.equal(same[0].books.length, 2);
+});
+test('piles : une par série, les livres seuls à part', () => {
+  const books = [mk({ title: 'Seul' }), mk({ series: 'Dreamland', volume: 2 }), mk({ series: 'dreamland', volume: 1 }), mk({ title: 'Autre' })].sort(L.bySeries);
+  assert.deepEqual(L.pilesOf(books).map((p) => [p.key, p.books.length, p.books[0].volume ?? null]), [['', 1, null], ['dreamland', 2, 1], ['', 1, null]]);
+});
