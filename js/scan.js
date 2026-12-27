@@ -34,11 +34,20 @@ async function makeReader() {
   };
 }
 
+/** Certains téléphones n'annoncent le flash qu'un instant après l'ouverture de la caméra. */
+async function findTorch(track, live, onTorch) {
+  for (let i = 0; i < 8 && live(); i++) {
+    if (track?.getCapabilities?.().torch) { onTorch((on) => track.applyConstraints({ advanced: [{ torch: on }] })); return; }
+    await new Promise((ok) => { setTimeout(ok, 250); });
+  }
+}
+
 /**
  * Démarre la caméra ; `onIsbn` est appelé une seule fois, `onOther` si le code vu n'est pas celui d'un livre. Renvoie la fonction d'arrêt.
  * `keep` : la caméra reste ouverte et `onIsbn` est appelé à chaque nouveau livre.
+ * `onTorch` : appelé si la caméra a un flash, avec la fonction qui l'allume ou l'éteint ; il s'éteint avec la caméra.
  */
-export async function startScan(video, onIsbn, onOther = () => {}, { keep = false } = {}) {
+export async function startScan(video, onIsbn, onOther = () => {}, { keep = false, onTorch = () => {} } = {}) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('camera');
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
@@ -48,6 +57,7 @@ export async function startScan(video, onIsbn, onOther = () => {}, { keep = fals
   try {
     video.srcObject = stream;
     await video.play();
+    findTorch(stream.getVideoTracks()[0], () => live, onTorch);
     const read = await makeReader();
     const tick = async () => {
       if (!live) return;
