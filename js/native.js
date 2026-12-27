@@ -36,6 +36,14 @@ export const reminderState = () => bridge.reminderState();
 export const enableReminder = (on) => bridge.enableReminder(on);
 export const tryReminder = () => bridge.tryReminder();
 export const notificationSettings = () => bridge.notificationSettings();
+/** Des notifications à une date précise : à partir de la version 1.8, voir Notices.java. */
+export const notifies = !!bridge?.setNotices;
+export const setNotices = (group, list) => { if (notifies) bridge.setNotices(group, JSON.stringify(list)); };
+export function takeNoticeActs() {
+  try { return JSON.parse(bridge?.takeNoticeActs?.() || '[]'); } catch { return []; }
+}
+export const noticesAllowed = (group) => bridge.noticesAllowed(group);
+export const askNotify = () => bridge.askNotify();
 /** La sauvegarde automatique : à partir de la version 1.7. Réponse dans `window.lectureBackup` après le choix du fichier et après un envoi. */
 export const backsUp = !!bridge?.openBackup;
 export const backupState = () => JSON.parse(bridge.backupState());
@@ -48,8 +56,6 @@ export const watches = !!bridge?.watchSeries;
 export const watchSeries = (list) => bridge.watchSeries(JSON.stringify(list));
 export const releases = () => JSON.parse(bridge.releases());
 export const checkReleases = () => bridge.checkReleases();
-export const noticesAllowed = (group) => bridge.noticesAllowed(group);
-export const askNotify = () => bridge.askNotify();
 /** Version installée de l'appli Android. Jusqu'à la 1.6 elle ne la donne pas : on la déduit de ce qu'elle sait faire. */
 export const version = () => (bridge?.version ? bridge.version() : reminds ? '1.6' : sendsImage ? '1.5' : readsKobo ? '1.4' : '1.3');
 export const pinWidget = () => bridge.pinWidget();

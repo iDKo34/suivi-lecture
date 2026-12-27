@@ -2,6 +2,7 @@ import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes, absentTomes,
   recommend, moods, discoveryQueries, widgetBooks, applyWidget, applySessions, bookTime, yearTime, duration, about, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
   groupBooks, bySeries, pilesOf, FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
+  lendable, inMonths, loansBy, loanNotices, applyNotices,
 } from './logic.js';
 import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress, reviewYear, undated, yearReview } from './bilan.js';
 import { drawWall } from './mur.js';
@@ -81,7 +82,7 @@ function toast(text, undo) {
 function publishShelf() {
   if (!native.isNative) return;
   followSeries();
-  native.setReminder(state.reminder);
+  native.setReminder(state.reminder); native.setNotices('pret', loanNotices(state.books));
   native.publish(widgetBooks(state.books).map((w) => {
     const b = get(w.id); const t = tint(b.cover, tintName(b));
     if (isPhoto(b.cover)) native.sharePhoto(b.cover, photoSrc(b.cover));
@@ -103,6 +104,7 @@ window.lectureReleases = () => {
   if (old !== JSON.stringify(releases) && ['', 'reglages'].includes(route().name) && !sheet.open) render();
 };
 function commit() {
+  applyNotices(state.books, native.takeNoticeActs()); // un bouton de notification touché pendant que l'appli est ouverte
   if (!save()) toast('Enregistrement impossible : le stockage du téléphone est plein.');
   publishShelf(); backupSoon();
 }
@@ -110,7 +112,8 @@ function commit() {
 function syncWidget() {
   if (!native.isNative) return false;
   const moved = applyWidget(state.books, native.takePending(), state.days);
-  const changed = applySessions(state.sessions, state.books, native.takeSessions(), state.days) || moved;
+  const lent = applyNotices(state.books, native.takeNoticeActs());
+  const changed = applySessions(state.sessions, state.books, native.takeSessions(), state.days) || moved || lent;
   if (changed) { save(); backupSoon(); }
   publishShelf();
   return changed;
@@ -529,7 +532,7 @@ function library() {
       : h`<p class="empty">Aucun livre ne correspond. <a class="btn" href="#/ajouter" style="margin-top:12px">Ajouter un livre</a></p>`}`;
   }
   return h`${top}<div class="switch rays" role="group" aria-label="Ranger par">${Object.entries(RAYS).map(([k, t]) =>
-    h`<button type="button" data-act="ray" data-v="${k}" aria-pressed="${k === tab}">${t}</button>`)}</div>${tab === 'serie' ? seriesTab() : tab === 'genre' ? genreTiles() : rayRows(tab)}`;
+    h`<button type="button" data-act="ray" data-v="${k}" aria-pressed="${k === tab}">${t}</button>`)}</div>${loansRow()}${tab === 'serie' ? seriesTab() : tab === 'genre' ? genreTiles() : rayRows(tab)}`;
 }
 function seriesTab() {
   const list = [...state.books].sort(bySeries); const inSeries = (b) => b.series && b.volume != null;
@@ -679,11 +682,11 @@ let offered = null; // la fiche déjà là et l'exemplaire proposé : { id, copi
 /** Un livre déjà dans l'appli : s'il apporte un autre format, propose de le noter sur la même fiche. */
 function alreadyHere(b, copies, isbn = '', raw = null) {
   const next = addCopies(b, copies); const mine = copiesOf(b);
-  if (sameCopies(next, mine) && !raw) { toast('Ce livre est déjà dans ta bibliothèque.'); go(`livre/${b.id}`); return; }
+  if (sameCopies(next, mine) && !raw) { toast(b.loan ? `Tu l’as déjà : il est chez ${b.loan.to}.` : 'Ce livre est déjà dans ta bibliothèque.'); go(`livre/${b.id}`); return; }
   offered = { id: b.id, copies, isbn, raw }; sheet.dataset.kind = 'copies';
   const news = Object.keys(next).filter((f) => next[f] !== mine[f]).map((f) => `${f === 'epub' ? 'l’epub' : 'le papier'}${next[f] ? '' : ' à acheter'}`);
   openSheet(h`<div class="stack"><div class="pick">${cover(b, 'mid')}<div class="grow"><h2>Déjà dans tes livres</h2><p><b>${label(b)}</b></p>
-      <p class="small soft">${b.authors.join(', ')}</p><p class="why">Sur ta fiche : ${copiesText(b)}.</p></div></div>
+      <p class="small soft">${b.authors.join(', ')}</p><p class="why">Sur ta fiche : ${copiesText(b)}${b.loan ? `, prêté à ${b.loan.to}` : ''}.</p></div></div>
     ${news.length ? h`<button class="btn main wide" data-act="copies-add">Ajouter ${news.join(' et ')}</button>` : ''}
     <button class="btn ${news.length ? 'quiet' : 'main'} wide" data-act="copies-see">Voir la fiche sans rien changer</button>
     ${raw && h`<button class="btn quiet wide" data-act="copies-other">C’est un autre livre</button>`}</div>`);
@@ -825,6 +828,7 @@ function book(id) {
       <h1>${b.title || label(b)}</h1><p>${b.authors.join(', ')}</p>
       <p class="small">${[KINDS[b.kind], b.pages && `${b.pages} pages`].filter(Boolean).join(', ')}</p>
       ${!hasCover(b) && h`<button class="btn findCover" data-act="cover-find">Chercher une couverture</button>`}</div></div></section>
+    ${loanBlock(b)}
     <section id="synopsis"></section>
     <section><h2>Statut</h2><div class="chips">${Object.entries(STATUSES).map(([k, t]) => chip('status', k, t, b.status === k))}</div>
       ${dates.map((d) => h`<p class="small soft" style="margin-top:10px">${d}</p>`)}</section>
@@ -837,6 +841,71 @@ function book(id) {
     <div id="serie">${seriesBlock(b)}</div>
     <section><h2>Papier et epub</h2>${copyChips('copy', b)}</section>
     <section><button class="btn quiet danger" style="margin-left:-10px" data-act="delete" data-v="${id}">Supprimer ce livre</button></section>`;
+}
+
+// ---------- Prêts ----------
+const dayMonth = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+const avatar = (name) => h`<span class="avatar" aria-hidden="true">${[...name][0].toUpperCase()}</span>`;
+const remindText = (l) => (!l.remind ? 'Sans rappel' : l.remind < Date.now() ? h`<span class="due">À récupérer</span>` : `Rappel le ${dayMonth(l.remind)}`);
+const lentSince = (l) => `Depuis le ${dayMonth(l.at)}`;
+/** Sur la fiche : à qui le livre est prêté, ou le bouton pour le prêter. */
+function loanBlock(b) {
+  if (!b.loan) return lendable(b) ? h`<section><button class="btn wide" data-act="lend" data-v="${b.id}">Prêter ce livre</button></section>` : '';
+  const mute = b.loan.remind > Date.now() && native.notifies && !native.noticesAllowed('pret');
+  return h`<section class="card"><div class="lent">${avatar(b.loan.to)}<div><h2>Chez ${b.loan.to}</h2><p class="small soft">${lentSince(b.loan)}<br>${remindText(b.loan)}</p></div></div>
+    ${mute && h`<p class="small soft top">Android bloque les notifications de Lecture, le rappel ne s’affichera pas. <button class="btn quiet" style="margin-left:-10px" data-act="remind-settings">Ouvrir les réglages Android</button></p>`}
+    <div class="pair top"><button class="btn main" data-act="returned" data-v="${b.id}">Rendu</button><button class="btn" data-act="lend" data-v="${b.id}">Modifier</button></div></section>`;
+}
+/** Dans Livres : l'entrée du carnet, tant qu'un livre est prêté. */
+function loansRow() {
+  const all = loansBy(state.books); if (!all.length) return '';
+  const count = all.reduce((n, p) => n + p.books.length, 0); const names = all.map((p) => p.name);
+  return h`<a class="loansRow" href="#/prets"><span class="avatars">${all.slice(0, 3).map((p) => avatar(p.name))}</span><span class="grow"><b>Mes prêts</b><span class="small soft">${n2(count, 'livre')} chez ${names.length > 3 ? `${names.length} personnes` : and(names)}</span></span>${icon('back')}</a>`;
+}
+function loansPage() {
+  const all = loansBy(state.books); const count = all.reduce((n, p) => n + p.books.length, 0);
+  return h`<button class="btn quiet" style="margin-left:-10px" data-act="ray-back">${icon('back')}Livres</button>
+    <div class="head rayHead"><div><h1>Mes prêts</h1><p class="soft">${count ? `${n2(count, 'livre')} chez ${n2(all.length, 'personne')}` : 'Tous tes livres sont chez toi. Pour en prêter un, ouvre sa fiche.'}</p></div></div>
+    ${all.map((p) => h`<section class="person"><div class="lent">${avatar(p.name)}<h2>${p.name}</h2></div>${p.books.map((b) => h`<div class="item"><a href="#/livre/${b.id}">${cover(b)}<span><b>${label(b)}</b><span class="small soft">${lentSince(b.loan)}<br>${remindText(b.loan)}</span></span></a>
+      <button class="btn" data-act="returned" data-v="${b.id}" aria-label="${label(b)} est rendu">Rendu</button></div>`)}</section>`)}`;
+}
+/** `updatedAt` ne bouge pas : prêter n'est pas lire. */
+function setLoan(id, loan) {
+  const i = state.books.findIndex((b) => b.id === id); if (i < 0) return;
+  state.books[i] = cleanBook({ ...state.books[i], loan }); commit();
+}
+const REMINDS = { 1: 'Dans 1 mois', 2: 'Dans 2 mois', date: 'Choisir une date', no: 'Jamais' };
+function lendSheet(id) {
+  const b = get(id); const l = b.loan; const mode = !native.notifies ? 'no' : l ? (l.remind ? 'date' : 'no') : '2';
+  sheet.dataset.kind = 'lend';
+  openSheet(h`<form id="lend" data-id="${id}" data-remind="${mode}" class="stack" style="gap:18px" novalidate><h2>${l ? 'Modifier le prêt' : 'Prêter'} ${label(b)}</h2>
+    <div><label class="f">À qui ?<input name="to" value="${l?.to}" maxlength="60" autocomplete="off" autocapitalize="words"></label>
+      ${state.people.length ? h`<div class="chips" id="lend-people" style="margin-top:10px">${state.people.slice(0, 6).map((p) => chip('lend-to', p, p, norm(p) === norm(l?.to)))}</div>` : ''}</div>
+    <label class="f" style="width:180px">Prêté le<input type="date" name="at" max="${isoDay(Date.now())}" value="${isoDay(l?.at || Date.now())}"></label>
+    ${native.notifies ? h`<div><p class="lab">Me le rappeler</p><div class="chips">${Object.entries(REMINDS).map(([k, t]) => chip('lend-remind', k, t, k === mode))}</div>
+      <label class="f" id="lend-date" style="width:180px;margin-top:12px" ${mode === 'date' ? '' : h`hidden`}>Date du rappel<input type="date" name="remind" min="${isoDay(Date.now() + DAY)}" value="${isoDay(l?.remind || inMonths(3))}"></label></div>`
+    : h`<p class="small soft">${native.isNative ? 'Pour recevoir un rappel, installe d’abord la mise à jour de l’appli, dans Réglages.' : 'Le rappel par notification existe dans l’appli Android.'}</p>`}
+    <button class="btn main wide">${l ? 'Enregistrer' : 'Prêter'}</button><button type="button" class="btn quiet wide" data-act="close">Fermer</button></form>`);
+}
+function submitLend(el) {
+  const { id } = el.dataset; const mode = el.dataset.remind; const old = get(id).loan; const to = el.to.value.trim().replace(/\s+/g, ' ');
+  if (!to) { toast('Écris à qui tu le prêtes.'); el.to.focus(); return; }
+  if (el.at.value > isoDay(Date.now())) { toast('La date du prêt est dans le futur.'); el.at.focus(); return; }
+  const at = !el.at.value || (old && el.at.value === isoDay(old.at)) ? old?.at || Date.now() : new Date(`${el.at.value}T12:00`).getTime();
+  // Sans l'appli à jour, un rappel déjà choisi est gardé tel quel.
+  let remind = native.notifies ? null : old?.remind || null;
+  if (mode === 'date') {
+    const day = el.remind.value; const same = old?.remind && day === isoDay(old.remind);
+    if (!day || (!same && day <= isoDay(Date.now()))) { toast('Choisis un jour à partir de demain.'); el.remind.focus(); return; }
+    remind = same ? old.remind : new Date(`${day}T10:00`).getTime();
+  } else if (REMINDS[mode] && mode !== 'no') remind = inMonths(Number(mode));
+  state.people = [to, ...state.people.filter((p) => norm(p) !== norm(to))].slice(0, 12);
+  setLoan(id, { to, at, remind }); if (remind && native.notifies) native.askNotify();
+  closeSheet(); toast(old ? 'Prêt enregistré.' : `${label(get(id))} est chez ${to}.`);
+}
+function returned(id) {
+  const b = get(id); const { loan } = b; setLoan(id, null); render();
+  toast(`${label(b)} est de retour.`, () => { setLoan(id, loan); render(); });
 }
 
 const speed = (rate) => (rate < 10 ? dec(rate) : big(rate));
@@ -1526,6 +1595,9 @@ const ACTIONS = {
   'wall-share': () => sendWall(true), 'wall-save': () => sendWall(false), 'app-update': () => native.openUrl(APK),
   'update-check': checkUpdate, 'update-install': installUpdate,
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
+  lend: lendSheet, returned,
+  'lend-to': (v, el) => { $('#lend').to.value = v; press(el); },
+  'lend-remind': (v, el) => { $('#lend').dataset.remind = v; press(el); $('#lend-date').hidden = v !== 'date'; },
   progress: progressSheet, finish, series: seriesSheet,
   kobo: koboStart, 'kobo-read': () => koboRead(), 'kobo-choose': () => koboRead(true), 'kobo-file': koboFile, 'kobo-apply': koboApply,
   cover: coverSheet, 'cover-find': coverFind, 'cover-pick': (v) => setCover(choices[v].cover), 'cover-camera': coverCamera, 'cover-file': coverFile, 'cover-none': () => setCover(''),
@@ -1592,7 +1664,7 @@ const FORMS = {
   search: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); runSearch(q); } },
   covers: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); findCoversFor(coverTarget(), q); } },
   right: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); findRight(q); } },
-  book: submitForm, progress: submitProgress,
+  lend: submitLend, book: submitForm, progress: submitProgress,
   isbn: (el) => { const isbn = validIsbn(el.isbn.value); if (!isbn) { $('#scan-msg').textContent = 'Cet ISBN n’est pas valide. Vérifie les chiffres sous le code-barres.'; return; } stopScan?.(); stopScan = null; foundIsbn(isbn); },
   goal: (el) => {
     const n = Number(el.goal.value);
@@ -1606,6 +1678,7 @@ document.addEventListener('submit', (e) => { e.preventDefault(); FORMS[e.target.
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'q') { ui.q = t.value; const at = t.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(at, at); }
+  if (t.name === 'to' && t.form?.id === 'lend') [...($('#lend-people')?.children || [])].forEach((c) => c.setAttribute('aria-pressed', norm(c.dataset.v) === norm(t.value)));
   if (t.id === 'review') update(route().id, { review: t.value });
   if (t.id === 'fin-review') update(sheet.dataset.id, { review: t.value });
   if (t.id === 'time' && t.value) { state.reminder.time = t.value; commit(); }
@@ -1689,9 +1762,9 @@ function render() {
   if (name === 'fiche' && !ui.draft) { if (id && get(id)) ui.draft = { ...get(id) }; else { location.replace('#/ajouter'); return; } }
   const shown = name === 'livre' && get(id);
   const news = shown?.series && shown.volume != null && loadSeries(shown);
-  const pages = { '': home, livres: library, ajouter: add, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id), bilan: () => story(Number(id)) };
+  const pages = { '': home, livres: library, ajouter: add, prets: loansPage, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id), bilan: () => story(Number(id)) };
   view.innerHTML = (pages[name] || home)();
-  const tab = { livre: 'livres', fiche: 'ajouter' }[name] ?? name;
+  const tab = { livre: 'livres', prets: 'livres', fiche: 'ajouter' }[name] ?? name;
   $('#tabs').innerHTML = put(TABS.map(([p, i, t]) => h`<a href="#/${p}" ${tab === p ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`));
   $('#tabs').hidden = name === 'bilan'; if (name !== 'bilan') tale = null;
   dressPage(name, id);
@@ -1710,7 +1783,7 @@ addEventListener('hashchange', () => {
 // Une autre fenêtre de l'appli a enregistré : on reprend sa version pour ne pas l'écraser.
 addEventListener('storage', (e) => { if (e.key === 'lecture:v1' && e.newValue) { try { Object.assign(state, emptyState(), readBackup(e.newValue)); render(); } catch { /* ignoré */ } } });
 // Appelées par l'appli Android : retour au premier plan, et bouton Retour.
-window.lectureResume = () => { const { name } = route(); if ((syncWidget() || name === 'reglages') && !sheet.open && name !== 'fiche') render(); }; // Réglages montre l'autorisation de notifier
+window.lectureResume = () => { const { name, id } = route(); if ((syncWidget() || name === 'reglages' || (name === 'livre' && get(id)?.loan?.remind)) && !sheet.open && name !== 'fiche') render(); }; // Réglages montre l'autorisation de notifier
 window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } if (tale?.step) { storyTo(tale.step - 1); return true; } return false; };
 prunePhotos();
 syncWidget();

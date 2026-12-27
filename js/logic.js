@@ -411,13 +411,13 @@ export function recommend({ books, totals = {}, dismissed = {}, catalog = [], li
       source: 'suite', item: n.item, known: n.known,
       turn: isAfter ? 2 : reading.length ? 1 : 0,
       at: Math.max(...(reading.length ? reading.map((b) => b.updatedAt) : s.books.filter((b) => b.status === 'lu').map((b) => b.finishedAt || 0))),
-      score: 1 + lastOpinion + affinity(n.item, profile).score * 0.5 + (n.known && n.item.owned ? 0.6 : 0),
-      reason: `${named} suite de ${n.last.status === 'encours' ? 'ta lecture en cours' : `ta série${rated}`}.${n.known && n.item.owned ? ' Tu l’as déjà.' : ''}`,
+      score: 1 + lastOpinion + affinity(n.item, profile).score * 0.5 + (n.known && n.item.owned && !away(n.item) ? 0.6 : 0),
+      reason: `${named} suite de ${n.last.status === 'encours' ? 'ta lecture en cours' : `ta série${rated}`}.${!n.known || !n.item.owned ? '' : away(n.item) ? ` Il est chez ${n.item.loan.to}.` : ' Tu l’as déjà.'}`,
     });
   }
 
   for (const b of books) {
-    if (b.status !== 'alire' || nextIds.has(b.id) || hidden(b)) continue;
+    if (b.status !== 'alire' || nextIds.has(b.id) || hidden(b) || away(b)) continue;
     const s = b.series && b.volume != null ? series.get(norm(b.series)) : null;
     // Jamais un tome 4 si le 3 n'est pas lu, ni la suite d'une série laissée en route.
     if (s && s.books.some((o) => o.volume < b.volume && o.status !== 'lu')) continue;
@@ -573,12 +573,64 @@ const date = (v) => num(v, 1e14);
 export const isPhoto = (v) => typeof v === 'string' && /^photo:[\w-]{1,60}$/.test(v);
 export const validPhoto = (v) => typeof v === 'string' && v.length < 400000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
 
+// ---------- Prêts : `loan` sur la fiche, { to, at, remind }, tant que le livre papier est chez quelqu'un ----------
+
+function cleanLoan(r, now) {
+  const to = str(r?.to, 60).replace(/\s+/g, ' ');
+  return to ? { to, at: date(r.at) || now, remind: date(r.remind) } : null;
+}
+export const lendable = (b) => copiesOf(b).papier === true;
+/** Prêté, et rien d'autre à lire en attendant. */
+export const away = (b) => !!b.loan && !copiesOf(b).epub;
+/** Le même jour `months` mois plus tard (le 31 janvier donne fin février), à 10 h. */
+export function inMonths(months, now = Date.now()) {
+  const d = new Date(now); const day = d.getDate();
+  d.setHours(10, 0, 0, 0); d.setDate(1); d.setMonth(d.getMonth() + months);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return d.getTime();
+}
+/** Les prêts par personne, le plus ancien d'abord : [{ name, books }]. */
+export function loansBy(books) {
+  const all = new Map();
+  for (const b of books.filter((x) => x.loan).sort((x, y) => x.loan.at - y.loan.at || bySeries(x, y))) {
+    const k = norm(b.loan.to) || b.loan.to; if (!all.has(k)) all.set(k, { name: b.loan.to, books: [] });
+    all.get(k).books.push(b);
+  }
+  return [...all.values()];
+}
+/** « 3 jours », « 5 semaines », « 2 mois » : combien de temps entre deux dates, ou '' le jour même. */
+export function span(from, to) {
+  const d = Math.round((new Date(to).setHours(12) - new Date(from).setHours(12)) / DAY);
+  if (d < 1) return '';
+  if (d < 14) return `${d} jour${d > 1 ? 's' : ''}`;
+  if (d < 59) return `${Math.floor(d / 7)} semaines`;
+  const months = Math.round(d / 30.44); const years = Math.floor(months / 12);
+  return months < 24 ? `${months} mois` : `${years} ans`;
+}
+/** Les notifications que l'appli Android montrera, voir Notices.java. Celles déjà passées restent dans la liste : les retirer les effacerait du téléphone. */
+export const loanNotices = (books) => books.filter((b) => b.loan?.remind).map((b) => {
+  const time = span(b.loan.at, b.loan.remind);
+  return { id: b.id, at: b.loan.remind, title: `${label(b)} est chez ${b.loan.to}`, text: `${time ? `Prêté depuis ${time}. ` : ''}Pense à le récupérer.`, link: `livre/${b.id}`, cover: b.cover,
+    actions: [{ act: 'rendu', text: 'Rendu' }, { act: 'plus', text: 'Dans 1 mois', days: 30 }] };
+});
+/** Reprend les boutons touchés dans ces notifications. */
+export function applyNotices(books, acts) {
+  let changed = false;
+  for (const x of Array.isArray(acts) ? acts : []) {
+    const b = x?.group === 'pret' && books.find((o) => o.id === x.id && o.loan); if (!b) continue;
+    if (x.act === 'rendu') delete b.loan; else if (x.act === 'plus' && date(x.next)) b.loan = { ...b.loan, remind: x.next }; else continue;
+    changed = true;
+  }
+  return changed;
+}
+
 /** Remet une fiche d'où qu'elle vienne (formulaire, catalogue, fichier importé) dans la forme attendue. */
 export function cleanBook(raw, now = Date.now()) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const authors = (Array.isArray(r.authors) ? r.authors : String(r.authors ?? '').split(',')).map((a) => str(a, 120)).filter(Boolean).slice(0, 6);
   const series = str(r.series, 200);
   const volume = series ? num(r.volume, 9999) : null;
+  const copies = copiesOf(r); const loan = copies.papier ? cleanLoan(r.loan, now) : null;
   const isbns = [...new Set((Array.isArray(r.isbns) ? r.isbns : []).map(validIsbn))].filter((i) => i && i !== validIsbn(r.isbn)).slice(0, 6);
   return {
     id: str(r.id, 60).replace(/[^\w-]/g, '') || uid(),
@@ -593,13 +645,14 @@ export function cleanBook(raw, now = Date.now()) {
     unit: r.unit === 'pct' ? 'pct' : 'pages',
     rating: clamp(Math.round(num(r.rating, 5) || 0), 0, 5),
     review: str(r.review, 5000),
-    ...withCopies(copiesOf(r)),
+    ...withCopies(copies),
     isbn: validIsbn(r.isbn) || '',
     cover: isPhoto(r.cover) || /^https:\/\//i.test(str(r.cover, 1000)) ? str(r.cover, 1000) : '',
     addedAt: date(r.addedAt) || now, startedAt: date(r.startedAt), finishedAt: date(r.finishedAt),
     updatedAt: date(r.updatedAt) || now,
     ...(r.readYear === 0 || (Number.isInteger(r.readYear) && r.readYear > 1900 && r.readYear < 3000) ? { readYear: r.readYear } : {}), // voir yearRead
     ...(isbns.length ? { isbns } : {}), // voir hasIsbn
+    ...(loan ? { loan } : {}),
     ...(str(r.synopsis, 5000) ? { synopsis: str(r.synopsis, 5000) } : {}), // écrit à la main ; ceux des catalogues restent dans `found`
     ...(str(r.kobo) ? { kobo: str(r.kobo) } : {}), // le livre de la liseuse déjà relié à cette fiche
   };
@@ -607,7 +660,7 @@ export function cleanBook(raw, now = Date.now()) {
 export const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function emptyState() {
-  return { version: 1, books: [], days: [], sessions: [], totals: {}, quiet: {}, alerts: true, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
+  return { version: 1, books: [], days: [], sessions: [], people: [], totals: {}, quiet: {}, alerts: true, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
 }
 export function cleanState(raw) {
   const base = emptyState();
@@ -620,6 +673,7 @@ export function cleanState(raw) {
     books: (Array.isArray(r.books) ? r.books : []).map((b) => cleanBook(b)).filter((b) => !seen.has(b.id) && seen.add(b.id)),
     days: [...new Set((Array.isArray(r.days) ? r.days : []).filter((d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d)))],
     sessions: (Array.isArray(r.sessions) ? r.sessions : []).map(cleanSession).filter(Boolean),
+    people: (Array.isArray(r.people) ? r.people : []).map((p) => str(p, 60)).filter(Boolean).slice(0, 12), // à qui j'ai déjà prêté, le dernier d'abord
     alerts: r.alerts !== false, quiet: numbers(r.quiet, 1), // les nouveaux tomes : tous, et les séries dont je ne veux pas être prévenu
     totals: numbers(r.totals, 9999), dismissed: numbers(r.dismissed, 1e14), goals: numbers(r.goals, 5000),
     reminder: { time: /^([01]\d|2[0-3]):[0-5]\d$/.test(r.reminder?.time) ? r.reminder.time : base.reminder.time, days },
