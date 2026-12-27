@@ -18,6 +18,7 @@ Aucune étape de construction.
 | `js/mur.js` | L'image du bilan : le mur de couvertures à partager |
 | `js/catalog.js` | Sélection intégrée pour les découvertes |
 | `js/api.js` | Recherche Open Library et Google Books |
+| `js/synopsis.js` | Résumés : nettoyage et choix parmi les réponses de Google Books et de la BnF |
 | `js/scan.js` | Lecture du code-barres |
 | `js/teinte.js` | Couleur dominante des couvertures, appliquée aux écrans |
 | `js/photo.js` | Couvertures photographiées ou choisies : cadrage, stockage à part, sauvegarde |

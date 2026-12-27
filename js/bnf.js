@@ -56,6 +56,7 @@ export function bookOf({ ark, fields }) {
     kind: drawn ? (/jpn/.test(from) || guess === 'manga' ? 'manga' : /eng/.test(from) || guess === 'comic' ? 'comic' : 'bd') : guess === 'manga' ? 'manga' : '',
     pages: Number(all('215').map((f) => sub(f, 'a').match(/(\d+)\]?\s*(?:p\b|pages)/)?.[1]).find(Boolean)) || null,
     isbns: all('010').map((f) => isbn13(sub(f, 'a').replace(/[^\dX]/gi, '').toUpperCase())).filter(Boolean),
+    summary: all('330').map((f) => sub(f, 'a')).filter(Boolean).join('\n'),
     cover: ark ? `https://catalogue.bnf.fr/couverture?appName=NE&idArk=${ark}&couverture=1` : '',
   };
 }
