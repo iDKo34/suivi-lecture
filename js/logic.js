@@ -325,6 +325,42 @@ export function groupBooks(books, namesOf, none) {
   const list = [...map.values()].sort((x, y) => x.key.localeCompare(y.key));
   return rest.length ? [...list, { key: '-', name: none, books: rest }] : list;
 }
+// ---------- Liste de courses : les livres papier à acheter ----------
+
+/** « 1 à 20 », « 1, 3 et 5 à 7 » : des numéros de tomes en clair. */
+export function ranges(volumes) {
+  const runs = [];
+  for (const v of [...new Set(volumes)].sort((a, b) => a - b)) { const r = runs[runs.length - 1]; if (r && v === r[1] + 1) r[1] = v; else runs.push([v, v]); }
+  const words = runs.flatMap(([a, b]) => (a === b ? [`${a}`] : b === a + 1 ? [`${a}`, `${b}`] : [`${a} à ${b}`]));
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} et ${words[words.length - 1]}` : words[0] || '';
+}
+/** « Tu as les tomes 1 à 20 ». */
+export function ownedText(books) {
+  const mine = books.filter((b) => b.owned && b.volume != null).map((b) => b.volume);
+  return !mine.length ? 'Tu n’as encore aucun tome' : new Set(mine).size > 1 ? `Tu as les tomes ${ranges(mine)}` : `Tu as le tome ${mine[0]}`;
+}
+/**
+ * Ce qu'il y a à trouver en librairie. `bought` : les fiches achetées aujourd'hui, gardées à leur place pour pouvoir revenir en arrière.
+ * { left, series: [{ key, name, books, cells: [{ book, state: 'eu' | 'acheter' | 'achete' }] }], lone, epub }
+ */
+export function shopping(books, bought = []) {
+  const stateOf = (b) => { const c = copiesOf(b); return c.papier === false ? 'acheter' : c.papier && bought.includes(b.id) ? 'achete' : b.owned ? 'eu' : ''; };
+  const wanted = (b) => ['acheter', 'achete'].includes(stateOf(b));
+  const series = [...seriesMap(books).values()].filter((s) => s.books.some(wanted)).sort((a, b) => a.key.localeCompare(b.key)).map((s) => {
+    const cells = s.books.map((book) => ({ book, state: stateOf(book) })).filter((c) => c.state);
+    // Quatre tomes possédés avant le premier à trouver suffisent à se repérer dans une longue série.
+    const first = cells.findIndex((c) => c.state !== 'eu');
+    return { ...s, cells: cells.slice(Math.max(0, first - 4)) };
+  });
+  return {
+    left: books.filter((b) => stateOf(b) === 'acheter').length, series,
+    lone: books.filter((b) => (!b.series || b.volume == null) && wanted(b)).sort(bySeries).map((book) => ({ book, state: stateOf(book) })),
+    epub: books.filter((b) => !wanted(b) && copiesOf(b).epub === false).sort(bySeries),
+  };
+}
+/** Que répondre devant un livre papier déjà sur une fiche : 'deja', 'liste' (à acheter) ou 'epub' (je ne l'ai qu'en epub, ou l'epub est à acheter). */
+export function verdict(b) { const { papier } = copiesOf(b); return papier ? 'deja' : papier === false ? 'liste' : 'epub'; }
+
 /** Une pile par série, dans l'ordre reçu ; un livre hors série a la sienne. */
 export function pilesOf(books) {
   const map = new Map();
