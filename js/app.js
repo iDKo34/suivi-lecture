@@ -1,6 +1,6 @@
 import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes, absentTomes,
-  recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
+  recommend, moods, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
   groupBooks, bySeries, pilesOf, FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
 } from './logic.js';
 import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress, reviewYear, undated, yearReview } from './bilan.js';
@@ -136,7 +136,7 @@ const duplicate = (b, exceptId) => state.books.find((o) => o.id !== exceptId
     // La série peut n'être connue que d'un côté : le titre et l'auteur suffisent alors.
     || ((b.volume == null || o.volume == null) && norm(o.title) === norm(b.title) && norm(o.authors[0]) === norm(b.authors[0]) && !otherTome(b, o))));
 const catalog = () => [...found.items, ...CATALOG];
-const picks = (after) => recommend({ ...state, catalog: catalog(), lists: found.series }, { after })
+const picks = (after, count) => recommend({ ...state, catalog: catalog(), lists: found.series }, { after, count })
   .map((p) => (p.known || p.item.cover ? p : { ...p, item: { ...p.item, ...found.details[bookKey(p.item)] } }));
 
 /** Va chercher la couverture des livres proposés, une seule fois par livre. */
@@ -235,7 +235,7 @@ const unescapeUrl = (s) => { try { return decodeURIComponent(s); } catch { retur
 const route = () => { const [name = '', id = '', sub = ''] = location.hash.replace(/^#\/?/, '').split('/'); return { name, id, sub: unescapeUrl(sub) }; };
 const go = (path) => { if (location.hash === `#/${path}`) render(); else location.hash = `#/${path}`; };
 
-const ui = { q: '', year: new Date().getFullYear(), month: null, sview: 'profil', taste: 'tout', by: 'genre', all: false, cal: 0, fil: null, results: null, searching: '', error: '', draft: null };
+const ui = { q: '', year: new Date().getFullYear(), month: null, sview: 'profil', taste: 'tout', by: 'genre', all: false, cal: 0, fil: null, mood: 'tout', from: 0, results: null, searching: '', error: '', draft: null };
 let shownPicks = [];
 
 const SOURCES = { suite: 'Suite de série', pile: 'Dans ta pile', decouverte: 'À découvrir' };
@@ -287,9 +287,30 @@ function readRow(books) {
     <div class="lastRead">${books.map((b) => h`<a href="#/livre/${b.id}" aria-label="${label(b)}${b.rating ? `, ${b.rating} sur 5` : ', sans note'}">${cover(b, 'fill')}
       <span>${b.rating ? starsOf(b.rating) : 'À noter'}</span></a>`)}</div></section>`;
 }
-/** Les propositions qui ne sont pas dans le fil ; toucher l'une ouvre ses actions. */
-const ideaRow = (list) => (list.length ? h`<section><h2>Autres idées</h2><div class="ideas">${list.map((p) => h`<button type="button" class="idea" data-act="pick-open" data-v="${shownPicks.indexOf(p)}" ${tinted(p.item)}>
-  ${cover(p.item)}<span><b>${label(p.item)}</b><span class="small">${sourceText(p)}</span></span></button>`)}</div></section>` : '');
+const IDEAS = 6;
+/** Les propositions qui ne sont pas dans le fil, selon l'envie choisie ; en toucher une ouvre ses actions. */
+function ideaBlock(list) {
+  const all = moods(list, state.books); if (!all.length) return '';
+  const mood = all.find((m) => m.key === ui.mood) || all[0]; const n = mood.list.length;
+  // Au bout de la liste, on reprend au début.
+  const ideas = Array.from({ length: Math.min(IDEAS, n) }, (_, i) => mood.list[(ui.from + i) % n]);
+  const start = shownPicks.length; shownPicks.push(...ideas);
+  return h`<section id="ideas"><h2>Envie de quoi ?</h2>
+    <div class="chips" role="group" aria-label="Choisir une envie">${all.map((m) => chip('mood', m.key, m.name, m === mood))}</div>
+    <div class="tiles ideaTiles">${ideas.map((p, i) => h`<button type="button" class="tile" data-act="pick-open" data-v="${start + i}">${cover(p.item, 'fill')}
+      <b>${label(p.item)}</b><span class="state">${sourceText(p)}</span></button>`)}</div>
+    ${n > IDEAS && h`<button type="button" class="btn wide" data-act="more-ideas">Montre-m’en d’autres</button>`}</section>`;
+}
+/** Change les idées sans redessiner le reste de l'accueil ; le bouton touché garde le focus. */
+function repaintIdeas(focus) {
+  const el = $('#ideas'); if (!el) return;
+  const list = picks(null, Infinity);
+  shownPicks = shownPicks.slice(0, 1); // la proposition du fil garde sa place
+  const tall = el.offsetHeight; el.outerHTML = put(ideaBlock(list.slice(1)));
+  if ($('#ideas')) $('#ideas').style.minHeight = `${tall}px`; // une liste plus courte ne fait pas sauter la page
+  $(`#ideas ${focus}`)?.focus({ preventScroll: true });
+  learnTints(); dressPicks();
+}
 
 // Le fil : le dernier livre lu, la lecture en cours et la première proposition. Un livre est au centre, l'écran prend sa couleur.
 let thread = [];
@@ -342,12 +363,12 @@ function home() {
   const current = state.books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt);
   const stale = current.find((b) => Date.now() - b.updatedAt > 5 * DAY);
   const lastBackup = state.lastExport || state.createdAt;
-  const list = picks(); shownPicks = list;
+  const list = picks(null, Infinity); shownPicks = list.slice(0, 1);
   const [hero, ...others] = current; const read = lastRead();
   thread = [read[0] && { role: 'lu', book: read[0] }, hero && { role: 'cur', book: hero }, list[0] && { role: 'next', book: list[0].item, pick: list[0] }].filter(Boolean);
   return h`${thread.length ? threadBlock(others) : h`<h1>Que lire ensuite ?</h1><p class="soft top">Rien à proposer pour l’instant. Ajoute des livres à ta pile ou note ceux que tu as lus.</p>`}
     ${stale && h`<p class="small soft top">${label(stale)} n’a pas bougé depuis ${n2(Math.floor((Date.now() - stale.updatedAt) / DAY), 'jour')}.</p>`}
-    ${readRow(read.slice(1, 6))}${ideaRow(list.slice(1))}
+    ${readRow(read.slice(1, 6))}${ideaBlock(list.slice(1))}
     ${goalBlock()}
     ${Date.now() - lastBackup > 30 * DAY && h`<section class="card"><h3>Pense à sauvegarder</h3><p class="small soft" style="margin:4px 0 12px">Tes livres sont seulement sur ce téléphone.</p><button class="btn" data-act="export">Enregistrer une sauvegarde</button></section>`}`;
 }
@@ -1302,6 +1323,8 @@ const ACTIONS = {
   'ray-back': () => { if (history.length > 1) history.back(); else go('livres'); },
   view: (v) => { prefs.view = v; savePrefs(); render(); },
   'pick-open': pickSheet,
+  mood: (v) => { ui.mood = v; ui.from = 0; repaintIdeas(`[data-v=${v}]`); },
+  'more-ideas': () => { ui.from += IDEAS; repaintIdeas('[data-act=more-ideas]'); },
   // Toucher la couverture déjà au centre ouvre le livre.
   fil: (v, el) => { const x = thread[v]; if (el.getAttribute('aria-pressed') !== 'true') moveThread(Number(v)); else if (x.pick && !x.pick.known) pickSheet(shownPicks.indexOf(x.pick)); else go(`livre/${x.book.id}`); },
   'all-read': () => { ui.q = ''; go('livres/statut/lu'); },
