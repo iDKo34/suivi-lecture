@@ -88,16 +88,29 @@ function publishShelf() {
 }
 function commit() {
   if (!save()) toast('Enregistrement impossible : le stockage du téléphone est plein.');
-  publishShelf();
+  publishShelf(); backupSoon();
 }
 /** Reprend ce qui a été fait depuis le widget, avant tout affichage. */
 function syncWidget() {
   if (!native.isNative) return false;
   const changed = applyWidget(state.books, native.takePending(), state.days);
-  if (changed) save();
+  if (changed) { save(); backupSoon(); }
   publishShelf();
   return changed;
 }
+
+// ---------- Sauvegarde automatique ----------
+const backupText = () => JSON.stringify({ ...state, photos: photosOf(state.books) });
+let backupTimer;
+/** Confie les livres à l'appli Android, qui les envoie en ligne. Une liste vide n'écrase jamais la sauvegarde. */
+function backup() {
+  clearTimeout(backupTimer); backupTimer = 0;
+  if (native.backsUp && state.books.length && native.backupState().on) native.keepBackup(backupText());
+}
+function backupSoon() { if (native.backsUp) { clearTimeout(backupTimer); backupTimer = setTimeout(backup, 2000); } }
+document.addEventListener('visibilitychange', () => { if (document.hidden && backupTimer) backup(); });
+/** Vrai si la sauvegarde ne part plus et que Mat doit s'en occuper. Les premiers échecs peuvent venir d'un réseau capricieux. */
+const backupStuck = (b) => b.on && b.waiting && !!b.error && Date.now() - b.at > (b.error === 'introuvable' ? 2 : 7) * DAY;
 
 // ---------- Données ----------
 const get = (id) => state.books.find((b) => b.id === id);
@@ -403,7 +416,6 @@ function home() {
   }
   const current = state.books.filter((b) => b.status === 'encours').sort((a, b) => b.updatedAt - a.updatedAt);
   const stale = current.find((b) => Date.now() - b.updatedAt > 5 * DAY);
-  const lastBackup = state.lastExport || state.createdAt;
   const list = picks(null, Infinity); shownPicks = list.slice(0, 1);
   const [hero, ...others] = current; const read = lastRead();
   thread = [read[0] && { role: 'lu', book: read[0] }, hero && { role: 'cur', book: hero }, list[0] && { role: 'next', book: list[0].item, pick: list[0] }].filter(Boolean);
@@ -411,7 +423,13 @@ function home() {
     ${stale && h`<p class="small soft top">${label(stale)} n’a pas bougé depuis ${n2(Math.floor((Date.now() - stale.updatedAt) / DAY), 'jour')}.</p>`}
     ${readRow(read.slice(1, 6))}${ideaBlock(list.slice(1))}
     ${goalBlock()}
-    ${Date.now() - lastBackup > 30 * DAY && h`<section class="card"><h3>Pense à sauvegarder</h3><p class="small soft" style="margin:4px 0 12px">Tes livres sont seulement sur ce téléphone.</p><button class="btn" data-act="export">Enregistrer une sauvegarde</button></section>`}`;
+    ${backupCard()}`;
+}
+function backupCard() {
+  const auto = native.backsUp && native.backupState();
+  if (auto && backupStuck(auto)) return h`<section class="card"><h3>La sauvegarde ne part plus</h3><p class="small soft" style="margin:4px 0 12px">${auto.at ? `La dernière date du ${fdate(auto.at)}.` : 'Rien n’a encore été envoyé.'}</p><a class="btn" href="#/reglages">Voir la sauvegarde</a></section>`;
+  if (auto?.on || Date.now() - (state.lastExport || state.createdAt) < 30 * DAY) return '';
+  return h`<section class="card"><h3>Pense à sauvegarder</h3><p class="small soft" style="margin:4px 0 12px">Tes livres sont seulement sur ce téléphone.</p>${auto ? h`<button class="btn" data-act="backup-help">Activer la sauvegarde automatique</button>` : h`<button class="btn" data-act="export">Enregistrer une sauvegarde</button>`}</section>`;
 }
 
 function line(b) {
@@ -1049,14 +1067,53 @@ async function installUpdate() {
   showUpdate('load');
   try { await version.install(); location.reload(); } catch { showUpdate('failed'); }
 }
+const CLOUDS = { 'com.google.android.apps.docs.storage': 'Google Drive' };
+const ftime = (t) => `${fdate(t)} à ${new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+function backupBlock() {
+  const auto = native.backsUp && native.backupState(); const where = auto && (CLOUDS[auto.where] || 'ton espace en ligne');
+  const byHand = (main) => h`<div class="row top"><button class="btn ${main && 'main'}" data-act="export">Enregistrer une sauvegarde</button><button class="btn" data-act="import">Reprendre une sauvegarde</button></div>`;
+  if (!auto?.on) {
+    return h`<p class="soft small">Tes livres sont seulement sur ce téléphone. ${state.lastExport ? `Dernière sauvegarde le ${fdate(state.lastExport)}.` : 'Aucune sauvegarde pour l’instant.'}</p>
+      ${auto && state.books.length ? h`<button class="btn main top" data-act="backup-help">Activer la sauvegarde automatique</button>` : ''}
+      ${native.isNative && !auto && h`<p class="soft small top">La nouvelle version de l’appli sauvegarde toute seule dans Google Drive. Tes livres restent en place.</p><button class="btn top" data-act="app-update">Télécharger la mise à jour</button>`}${byHand(!auto)}`;
+  }
+  const lost = auto.error === 'introuvable';
+  const text = ui.backingUp ? 'Envoi en cours…' : lost ? 'Le fichier de sauvegarde n’est plus accessible. Réessaie, ou choisis un nouveau fichier.'
+    : auto.error ? 'Le dernier envoi n’a pas marché. L’appli réessaiera toute seule.' : auto.waiting ? 'Les derniers changements partiront dès qu’il y aura du réseau.' : 'Tout est sauvegardé.';
+  return h`<p class="soft small">Sauvegarde automatique activée, dans ${where}. ${auto.at ? `Dernier envoi le ${ftime(auto.at)}.` : 'Rien n’a encore été envoyé.'}</p><p class="small top" role="status">${text}</p>
+    <div class="row top"><button class="btn ${!lost && 'main'}" data-act="backup-now" ${ui.backingUp && 'disabled'}>Sauvegarder maintenant</button>${lost && h`<button class="btn main" data-act="backup-help">Choisir un nouveau fichier</button>`}<button class="btn" data-act="backup-stop">Désactiver</button></div>${byHand(false)}`;
+}
+const BACKUP_REFUSED = {
+  telephone: 'Ce dossier est sur le téléphone : la sauvegarde serait perdue avec lui. Choisis Drive dans le menu ☰.',
+  refus: 'Cet emplacement ne permet pas la sauvegarde automatique. Choisis plutôt Drive.',
+};
+function backupHelp(error = '') {
+  sheet.dataset.kind = 'backup';
+  openSheet(h`<div class="stack"><h2>Sauvegarde automatique</h2>${error && h`<p role="alert">${error}</p>`}
+    <p class="soft">Après chaque changement, tes livres, notes, avis et photos de couverture sont copiés dans un fichier de ton Google Drive.</p>
+    <ol class="steps"><li>Touche le bouton ci-dessous.</li><li>Dans la fenêtre qui s’ouvre, touche le menu ☰ et choisis <b>Drive</b>.</li><li>Choisis un dossier, puis touche <b>Enregistrer</b>.</li></ol>
+    <button class="btn main wide" data-act="backup-choose">Choisir où sauvegarder</button><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+}
+/** Réponse de l'appli Android, après le choix du fichier ou un envoi : la raison d'un refus, ou ''. */
+window.lectureBackup = (refused) => {
+  ui.backingUp = false;
+  if (refused) { backupHelp(BACKUP_REFUSED[refused]); return; }
+  const { error } = native.backupState();
+  if (sheet.open && sheet.dataset.kind === 'backup') closeSheet(); else if (route().name === 'reglages' && !sheet.open) render();
+  toast(error ? 'La sauvegarde n’a pas pu être envoyée. L’appli réessaiera.' : 'Tes livres sont sauvegardés.');
+};
+function backupNow() {
+  if (!navigator.onLine) { toast('Pas de réseau : l’envoi se fera tout seul avec une connexion.'); return; }
+  ui.backingUp = true; backup(); native.backupNow(); render();
+}
+
 function settings() {
   return h`<h1>Réglages</h1>
     <section><h2>Rappel de lecture</h2>${reminderBlock()}</section>
     ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
     <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button></section>
     ${state.books.length ? h`<section><h2>Vérifier mes livres</h2><p class="soft small">Compare tes fiches aux catalogues : titres, séries, auteurs, pages et couvertures. Tu choisis ensuite quoi corriger.</p><button class="btn top" data-act="verify">Vérifier mes livres</button></section>` : ''}
-    <section><h2>Sauvegarde</h2><p class="soft small">Tes livres sont seulement sur ce téléphone. ${state.lastExport ? `Dernière sauvegarde le ${fdate(state.lastExport)}.` : 'Aucune sauvegarde pour l’instant.'}</p>
-      <div class="row top"><button class="btn main" data-act="export">Enregistrer une sauvegarde</button><button class="btn" data-act="import">Reprendre une sauvegarde</button></div></section>
+    <section><h2>Sauvegarde</h2>${backupBlock()}</section>
     ${Object.keys(state.dismissed).length ? h`<section><h2>Conseils écartés</h2><p class="soft small">Un livre écarté revient au bout de 30 jours.</p><button class="btn top" data-act="undismiss">Tout proposer à nouveau</button></section>` : ''}
     <section><h2>Mises à jour</h2><div id="update">${updateBlock()}</div></section>
     <section><p class="small soft">${n2(state.books.length, 'livre')} sur ce téléphone. Infos des livres : BnF, Open Library et Google Books.</p></section>`;
@@ -1382,6 +1439,7 @@ const paintStars = (el, n) => { const box = el.closest('.stars').parentElement; 
 
 const ACTIONS = {
   close: closeSheet, 'pin-widget': () => native.pinWidget(), scan: scanSheet, export: exportData, import: importData, restore,
+  'backup-help': () => backupHelp(), 'backup-choose': () => native.openBackup(backupText()), 'backup-now': backupNow, 'backup-stop': () => { native.stopBackup(); render(); },
   back: () => { if (history.length > 1) history.back(); else go('livres'); },
   manual: () => openForm({ title: validIsbn(ui.searching) ? '' : ui.searching }),
   choose: (v) => openForm(ui.results[v]),
@@ -1590,4 +1648,5 @@ window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } if (
 prunePhotos();
 syncWidget();
 render();
+backupSoon(); // rattrape ce qui n'a pas été confié la dernière fois
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

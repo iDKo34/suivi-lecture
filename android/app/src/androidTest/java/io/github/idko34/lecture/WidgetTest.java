@@ -156,6 +156,65 @@ public class WidgetTest {
         in.runOnMainSync(a::finish);
     }
 
+    private String online() throws Exception {
+        try (java.io.InputStream s = c.getContentResolver().openInputStream(Uri.parse(prefs().getString("uri", "")))) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] part = new byte[4096];
+            for (int n; (n = s.read(part)) > 0; ) out.write(part, 0, n);
+            return out.toString("UTF-8");
+        }
+    }
+    private android.content.SharedPreferences prefs() { return c.getSharedPreferences("backup", Context.MODE_PRIVATE); }
+    private void chooseIn(MainActivity a, String place, String text) throws Exception {
+        js(a, "window.reponse = null; window.lectureBackup = (r) => { reponse = r; }; LectureNative.openBackup('" + text + "'); 0");
+        Thread.sleep(4000);
+        find(By.desc(Pattern.compile("(?i)show roots")), "menu du sélecteur").click();
+        Thread.sleep(1500);
+        shot("14-choix-" + place);
+        find(By.text(place), place).click();
+        Thread.sleep(1500);
+        find(By.text(Pattern.compile("(?i)save")), "enregistrer").click();
+        until(a, "reponse !== null");
+    }
+
+    /**
+     * Sauvegarde automatique vers un faux espace en ligne (FakeCloud) : refus du téléphone, premier envoi, envoi appli fermée, fichier disparu.
+     * L'appli affiche le site déjà en ligne : on n'essaie ici que le pont, pas les Réglages.
+     */
+    @Test public void sauvegardeAutomatique() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        chooseIn(a, "Downloads", "un");
+        assertEquals("\"telephone\"", js(a, "reponse"));
+        assertEquals("false", js(a, "JSON.parse(LectureNative.backupState()).on"));
+        chooseIn(a, "Nuage", "une première sauvegarde, assez longue");
+        assertEquals("\"\"", js(a, "reponse"));
+        assertEquals("true", js(a, "(({ on, at, waiting, error, where }) => on && at > 0 && !waiting && !error && where.endsWith('.nuage'))(JSON.parse(LectureNative.backupState()))"));
+        assertEquals("une première sauvegarde, assez longue", online());
+        js(a, "LectureNative.keepBackup('une première sauvegarde, assez longue'); 0");
+        assertEquals("rien à renvoyer sans changement", "false", js(a, "JSON.parse(LectureNative.backupState()).waiting"));
+
+        // Un texte plus court : rien ne doit rester de l'ancien. L'envoi part sans l'appli, une minute plus tard.
+        js(a, "LectureNative.keepBackup('courte'); 0");
+        assertEquals("true", js(a, "JSON.parse(LectureNative.backupState()).waiting"));
+        d.pressHome();
+        in.runOnMainSync(a::finish);
+        for (int i = 0; i < 150 && prefs().getBoolean("waiting", false); i++) Thread.sleep(2000);
+        assertEquals("envoyée toute seule", "courte", online());
+        assertEquals("", prefs().getString("error", ""));
+
+        // Fichier supprimé en ligne : l'appli le dit et garde le changement en attente.
+        android.provider.DocumentsContract.deleteDocument(c.getContentResolver(), Uri.parse(prefs().getString("uri", "")));
+        MainActivity b = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(b, "!!document.querySelector('h1') && !!window.LectureNative");
+        js(b, "window.reponse = null; window.lectureBackup = (r) => { reponse = r; }; LectureNative.keepBackup('perdue'); LectureNative.backupNow(); 0");
+        until(b, "reponse !== null");
+        assertEquals("\"introuvable true\"", js(b, "(({ error, waiting }) => `${error} ${waiting}`)(JSON.parse(LectureNative.backupState()))"));
+        js(b, "LectureNative.stopBackup(); 0");
+        assertEquals("false", js(b, "JSON.parse(LectureNative.backupState()).on"));
+        in.runOnMainSync(b::finish);
+    }
+
     @Test public void prochainRappel() {
         java.time.ZonedDateTime samedi = java.time.ZonedDateTime.parse("2026-12-26T21:00:00+01:00[Europe/Paris]");
         assertEquals("déjà passé : le lendemain", samedi.plusDays(1), Reminder.next(samedi, "21:00", "[0,1,2,3,4,5,6]"));
