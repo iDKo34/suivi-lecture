@@ -31,7 +31,9 @@ public class Reminder extends BroadcastReceiver {
     private static final String CHANNEL = "rappel", RING = "io.github.idko34.lecture.RAPPEL";
 
     @Override public void onReceive(Context c, Intent i) {
-        if (RING.equals(i.getAction()) && prefs(c).getBoolean("on", false)) show(c);
+        Timer t = Timer.get(c);
+        boolean reading = t != null && t.running(); // pas de rappel pendant qu'on lit
+        if (RING.equals(i.getAction()) && prefs(c).getBoolean("on", false) && !reading) show(c);
         plan(c);
     }
 

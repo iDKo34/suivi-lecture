@@ -21,9 +21,16 @@ final class Shelf {
         int value, total;
         int count; // nombre de livres en cours
         int deep, light, on; // couleurs de la couverture, choisies par la page web
+        int seconds; // temps des séances où le livre a avancé
+        double read; // ce qu'elles ont fait avancer, dans l'unité du livre
 
         int percent() { return total > 0 ? Math.min(100, Math.round(value * 100f / total)) : 0; }
         boolean done() { return total > 0 && value >= total; }
+        String unit() { return pct ? "pct" : "pages"; }
+        String hint() { return pct ? "Pourcentage lu" : total > 0 ? "Page atteinte, sur " + total : "Page atteinte"; }
+        String tooFar() { return pct ? "100 au maximum" : "Ce livre a " + total + " pages"; }
+        /** Secondes de lecture jusqu'à la fin, ou 0 si l'on ne peut pas encore le dire. */
+        double remaining() { return total > value && read > 0 && seconds >= Timer.SURE ? (total - value) * seconds / read : 0; }
         String big() { return pct ? value + "\u00a0%" : String.valueOf(value); }
         String small() { return pct ? "" : total > 0 ? " sur " + total : value > 1 ? " pages" : " page"; }
     }
@@ -38,6 +45,9 @@ final class Shelf {
         synchronized (LOCK) {
             try { prefs(c).edit().putString("books", new JSONArray(json).toString()).commit(); } catch (JSONException ignored) { }
         }
+        // Livre fini ou retiré depuis l'appli pendant une séance : le temps lu n'est pas perdu.
+        Timer t = Timer.get(c);
+        if (t != null && find(c, t.id) == null) Timer.end(c, t.seconds(), null);
     }
 
     static String takePending(Context c) {
@@ -48,10 +58,13 @@ final class Shelf {
         }
     }
 
-    /** Le livre affiché : celui choisi avec la flèche s'il est toujours en cours, sinon le plus récent. */
+    /** Le livre affiché : celui de la séance de lecture, sinon celui choisi avec la flèche s'il est toujours en cours, sinon le plus récent. */
     static Book current(Context c) {
         JSONArray all = array(c, "books");
         if (all.length() == 0) return null;
+        Timer t = Timer.get(c);
+        int timed = t == null ? -1 : indexOf(all, t.id);
+        if (timed >= 0) return read(c, all, timed);
         return read(c, all, Math.max(0, indexOf(all, prefs(c).getString("shown", ""))));
     }
 
@@ -85,12 +98,25 @@ final class Shelf {
             try {
                 all.getJSONObject(i).put(b.pct ? "pct" : "page", v);
                 JSONArray pending = array(c, "pending");
-                JSONObject u = new JSONObject().put("id", id).put("unit", b.pct ? "pct" : "pages").put("value", v).put("at", System.currentTimeMillis());
+                JSONObject u = new JSONObject().put("id", id).put("unit", b.unit()).put("value", v).put("at", System.currentTimeMillis());
                 // Seule la dernière avancée d'un livre compte.
                 JSONArray kept = new JSONArray();
                 for (int k = 0; k < pending.length(); k++) if (!id.equals(pending.getJSONObject(k).optString("id"))) kept.put(pending.get(k));
                 kept.put(u);
                 prefs(c).edit().putString("books", all.toString()).putString("pending", kept.toString()).commit();
+            } catch (JSONException ignored) { }
+        }
+    }
+
+    /** Compte une séance tout de suite ; la page web publiera le même total après l'avoir reprise. */
+    static void addTime(Context c, String id, int seconds, int read) {
+        synchronized (LOCK) {
+            JSONArray all = array(c, "books");
+            JSONObject o = all.optJSONObject(indexOf(all, id));
+            if (o == null) return;
+            try {
+                o.put("sec", o.optInt("sec") + seconds).put("read", o.optDouble("read", 0) + read);
+                prefs(c).edit().putString("books", all.toString()).commit();
             } catch (JSONException ignored) { }
         }
     }
@@ -118,6 +144,8 @@ final class Shelf {
         b.value = o.optInt(b.pct ? "pct" : "page");
         b.total = b.pct ? 100 : o.optInt("pages");
         b.count = all.length();
+        b.seconds = o.optInt("sec");
+        b.read = o.optDouble("read", 0);
         b.deep = color(o, "deep", c.getColor(R.color.card));
         b.light = color(o, "light", c.getColor(R.color.accent));
         b.on = color(o, "on", c.getColor(R.color.on_accent));

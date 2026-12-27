@@ -37,6 +37,14 @@
             android:taskAffinity=""
             android:theme="@style/Lecture.Dialog"
             android:windowSoftInputMode="stateVisible|adjustResize" />
+        <activity
+            android:name=".SessionActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Lecture.Dialog"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
 
         <receiver
             android:name=".BookWidget"

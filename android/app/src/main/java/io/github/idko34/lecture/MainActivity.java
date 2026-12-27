@@ -214,6 +214,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean hasPhoto(String key) { return Covers.has(MainActivity.this, key); }
         @JavascriptInterface public void keepPhoto(String key, String data) { Covers.keep(MainActivity.this, key, data); }
         @JavascriptInterface public String takePending() { return Shelf.takePending(MainActivity.this); }
+        /** Les séances du minuteur finies depuis le dernier passage. */
+        @JavascriptInterface public String takeSessions() { return Timer.take(MainActivity.this); }
         @JavascriptInterface public boolean koboKnown() { return Kobo.known(MainActivity.this) != null; }
         /** Lit la Kobo branchée ; la première fois, ou si `choose`, demande d'abord où elle est. Réponse dans lectureKobo(). */
         @JavascriptInterface public void openKobo(String columns, String where, boolean choose) {

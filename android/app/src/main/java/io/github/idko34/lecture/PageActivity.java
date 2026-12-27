@@ -22,7 +22,7 @@ public class PageActivity extends Activity {
         ok.setBackgroundTintList(ColorStateList.valueOf(b.light));
         ok.setTextColor(b.on);
         ((TextView) findViewById(R.id.title)).setText(b.title);
-        ((TextView) findViewById(R.id.hint)).setText(b.pct ? "Pourcentage lu" : b.total > 0 ? "Page atteinte, sur " + b.total : "Page atteinte");
+        ((TextView) findViewById(R.id.hint)).setText(b.hint());
         EditText value = findViewById(R.id.value);
         value.setBackgroundTintList(ColorStateList.valueOf(b.light));
         if (b.value > 0) value.setText(String.valueOf(b.value));
@@ -31,7 +31,7 @@ public class PageActivity extends Activity {
             String s = value.getText().toString();
             if (s.isEmpty()) return;
             int v = Integer.parseInt(s);
-            if (b.total > 0 && v > b.total) { value.setError(b.pct ? "100 au maximum" : "Ce livre a " + b.total + " pages"); return; }
+            if (b.total > 0 && v > b.total) { value.setError(b.tooFar()); return; }
             Shelf.set(this, id, v);
             BookWidget.refresh(this);
             finish();
