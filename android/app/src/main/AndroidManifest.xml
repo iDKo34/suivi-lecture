@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Exigée par l'envoi de la sauvegarde, qui attend d'avoir du réseau. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Rappel de lecture : le montrer, à l'heure exacte (deux noms selon la version d'Android), et le reposer au démarrage. -->
@@ -10,7 +12,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- allowBackup=false : les livres restent sur le téléphone, la sauvegarde se fait dans l'appli. -->
+    <!-- allowBackup=false : la sauvegarde se fait dans l'appli, vers un fichier que Mat choisit (Backup.java). -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -37,6 +39,14 @@
             android:taskAffinity=""
             android:theme="@style/Lecture.Dialog"
             android:windowSoftInputMode="stateVisible|adjustResize" />
+        <activity
+            android:name=".SessionActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Lecture.Dialog"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
 
         <receiver
             android:name=".BookWidget"
@@ -57,6 +67,7 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+        <service android:name=".BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- L'image du bilan, prêtée le temps d'un partage. -->
         <provider
             android:name=".Images"

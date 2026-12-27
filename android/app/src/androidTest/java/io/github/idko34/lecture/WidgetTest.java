@@ -156,6 +156,65 @@ public class WidgetTest {
         in.runOnMainSync(a::finish);
     }
 
+    private String online() throws Exception {
+        try (java.io.InputStream s = c.getContentResolver().openInputStream(Uri.parse(prefs().getString("uri", "")))) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] part = new byte[4096];
+            for (int n; (n = s.read(part)) > 0; ) out.write(part, 0, n);
+            return out.toString("UTF-8");
+        }
+    }
+    private android.content.SharedPreferences prefs() { return c.getSharedPreferences("backup", Context.MODE_PRIVATE); }
+    private void chooseIn(MainActivity a, String place, String text) throws Exception {
+        js(a, "window.reponse = null; window.lectureBackup = (r) => { reponse = r; }; LectureNative.openBackup('" + text + "'); 0");
+        Thread.sleep(4000);
+        find(By.desc(Pattern.compile("(?i)show roots")), "menu du sélecteur").click();
+        Thread.sleep(1500);
+        shot("14-choix-" + place);
+        find(By.text(place), place).click();
+        Thread.sleep(1500);
+        find(By.text(Pattern.compile("(?i)save")), "enregistrer").click();
+        until(a, "reponse !== null");
+    }
+
+    /**
+     * Sauvegarde automatique vers un faux espace en ligne (FakeCloud) : refus du téléphone, premier envoi, envoi appli fermée, fichier disparu.
+     * L'appli affiche le site déjà en ligne : on n'essaie ici que le pont, pas les Réglages.
+     */
+    @Test public void sauvegardeAutomatique() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        chooseIn(a, "Downloads", "un");
+        assertEquals("\"telephone\"", js(a, "reponse"));
+        assertEquals("false", js(a, "JSON.parse(LectureNative.backupState()).on"));
+        chooseIn(a, "Nuage", "une première sauvegarde, assez longue");
+        assertEquals("\"\"", js(a, "reponse"));
+        assertEquals("true", js(a, "(({ on, at, waiting, error, where }) => on && at > 0 && !waiting && !error && where.endsWith('.nuage'))(JSON.parse(LectureNative.backupState()))"));
+        assertEquals("une première sauvegarde, assez longue", online());
+        js(a, "LectureNative.keepBackup('une première sauvegarde, assez longue'); 0");
+        assertEquals("rien à renvoyer sans changement", "false", js(a, "JSON.parse(LectureNative.backupState()).waiting"));
+
+        // Un texte plus court : rien ne doit rester de l'ancien. L'envoi part sans l'appli, une minute plus tard.
+        js(a, "LectureNative.keepBackup('courte'); 0");
+        assertEquals("true", js(a, "JSON.parse(LectureNative.backupState()).waiting"));
+        d.pressHome();
+        in.runOnMainSync(a::finish);
+        for (int i = 0; i < 150 && prefs().getBoolean("waiting", false); i++) Thread.sleep(2000);
+        assertEquals("envoyée toute seule", "courte", online());
+        assertEquals("", prefs().getString("error", ""));
+
+        // Fichier supprimé en ligne : l'appli le dit et garde le changement en attente.
+        android.provider.DocumentsContract.deleteDocument(c.getContentResolver(), Uri.parse(prefs().getString("uri", "")));
+        MainActivity b = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(b, "!!document.querySelector('h1') && !!window.LectureNative");
+        js(b, "window.reponse = null; window.lectureBackup = (r) => { reponse = r; }; LectureNative.keepBackup('perdue'); LectureNative.backupNow(); 0");
+        until(b, "reponse !== null");
+        assertEquals("\"introuvable true\"", js(b, "(({ error, waiting }) => `${error} ${waiting}`)(JSON.parse(LectureNative.backupState()))"));
+        js(b, "LectureNative.stopBackup(); 0");
+        assertEquals("false", js(b, "JSON.parse(LectureNative.backupState()).on"));
+        in.runOnMainSync(b::finish);
+    }
+
     @Test public void prochainRappel() {
         java.time.ZonedDateTime samedi = java.time.ZonedDateTime.parse("2026-12-26T21:00:00+01:00[Europe/Paris]");
         assertEquals("déjà passé : le lendemain", samedi.plusDays(1), Reminder.next(samedi, "21:00", "[0,1,2,3,4,5,6]"));
@@ -239,6 +298,44 @@ public class WidgetTest {
         shot("4-second-livre");
         find(By.desc("Livre suivant"), "flèche").click();
         find(By.text("101 sur 120"), "retour au premier livre");
+
+        // Une séance : le temps remplace la page, la pause l'arrête, la fin demande la page.
+        shot("2b-widget-lire");
+        find(By.desc("Lancer le minuteur de lecture"), "Lire").click();
+        find(By.text(Pattern.compile("00:0[2-9]")), "le temps défile");
+        find(By.text("p.\u00a0101"), "la page reste visible");
+        shot("14-minuteur");
+        find(By.text("Pause"), "Pause").click();
+        find(By.text("Reprendre"), "Reprendre");
+        int stopped = Timer.get(c).seconds();
+        Thread.sleep(3000);
+        assertEquals("la pause arrête le temps", stopped, Timer.get(c).seconds());
+        find(By.text(Timer.clock(stopped)), "le temps figé");
+        shot("15-pause");
+        find(By.text("Reprendre"), "Reprendre").click();
+        find(By.text("Pause"), "Pause");
+        // On recule le départ de 24 minutes plutôt que d'attendre.
+        android.content.SharedPreferences kept = c.getSharedPreferences("timer", Context.MODE_PRIVATE);
+        kept.edit().putString("now", new org.json.JSONObject(kept.getString("now", "")).put("before", 24 * 60000).toString()).commit();
+        in.runOnMainSync(() -> BookWidget.refresh(c));
+        find(By.text(Pattern.compile("24:\\d\\d")), "24 minutes");
+        shot("16-minuteur-long");
+        find(By.text("Terminer"), "Terminer").click();
+        find(By.text("Tu as lu 24 minutes."), "fin de séance");
+        shot("17-fin-de-seance");
+        find(By.res(c.getPackageName(), "value"), "champ de page").setText("105");
+        Thread.sleep(2000);
+        find(By.text("Enregistrer"), "Enregistrer").click();
+        find(By.text("Séance enregistrée"), "résultat");
+        find(By.text("Il te reste environ 1\u00a0h\u00a030 de lecture."), "temps restant");
+        shot("18-vitesse");
+        org.json.JSONObject done = new org.json.JSONArray(kept.getString("done", "[]")).getJSONObject(0);
+        assertEquals("la séance attend l'appli", "dune 101 105 24", done.getString("id") + " " + done.getInt("from") + " " + done.getInt("to") + " " + done.getInt("sec") / 60);
+        find(By.text("Fermer"), "Fermer").click();
+        find(By.text("105 sur 120"), "page de fin de séance");
+        Shelf.set(c, "dune", 101); // la suite repart de la même page
+        in.runOnMainSync(() -> BookWidget.refresh(c));
+        find(By.text("101 sur 120"), "retour à 101");
 
         // Dernière page : le widget mène à la note.
         find(By.text("+10"), "+10").click();

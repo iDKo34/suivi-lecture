@@ -39,7 +39,7 @@ import org.json.JSONObject;
 /** Affiche l'appli web en plein écran et lui donne accès au widget, aux fichiers et à la caméra. */
 public class MainActivity extends Activity {
     static final Uri HOME = Uri.parse("https://idko34.github.io/suivi-lecture/");
-    private static final int FILE = 1, SAVE = 2, CAMERA = 3, KOBO = 4, NOTIFY = 5;
+    private static final int FILE = 1, SAVE = 2, CAMERA = 3, KOBO = 4, NOTIFY = 5, BACKUP = 6;
 
     private FrameLayout root;
     WebView web; // lu par le test
@@ -181,8 +181,20 @@ public class MainActivity extends Activity {
         if (!isDestroyed()) web.evaluateJavascript("window.lectureKobo && lectureKobo(" + r + ")", null);
     }
 
+    /** `refused` : pourquoi le fichier choisi ne convient pas, ou ''. */
+    private void answerBackup(String refused) {
+        if (!isDestroyed()) web.evaluateJavascript("window.lectureBackup && lectureBackup(" + JSONObject.quote(refused) + ")", null);
+    }
+    private void sendBackup() {
+        new Thread(() -> { Backup.send(this); runOnUiThread(() -> answerBackup("")); }).start();
+    }
+
     @Override protected void onActivityResult(int code, int result, Intent data) {
         Uri u = result == RESULT_OK && data != null ? data.getData() : null;
+        if (code == BACKUP && u != null) {
+            String refused = Backup.choose(this, u);
+            if (refused.isEmpty()) sendBackup(); else answerBackup(refused);
+        }
         if (code == KOBO) {
             if (u == null || koboColumns == null) { answerKobo(new JSONObject()); return; } // choix annulé
             Kobo.remember(this, u);
@@ -214,6 +226,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean hasPhoto(String key) { return Covers.has(MainActivity.this, key); }
         @JavascriptInterface public void keepPhoto(String key, String data) { Covers.keep(MainActivity.this, key, data); }
         @JavascriptInterface public String takePending() { return Shelf.takePending(MainActivity.this); }
+        /** Les séances du minuteur finies depuis le dernier passage. */
+        @JavascriptInterface public String takeSessions() { return Timer.take(MainActivity.this); }
         @JavascriptInterface public boolean koboKnown() { return Kobo.known(MainActivity.this) != null; }
         /** Lit la Kobo branchée ; la première fois, ou si `choose`, demande d'abord où elle est. Réponse dans lectureKobo(). */
         @JavascriptInterface public void openKobo(String columns, String where, boolean choose) {
@@ -264,6 +278,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void notificationSettings() {
             runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
         }
+        /** Sauvegarde automatique : le texte est gardé avant le choix du fichier, au cas où Android fermerait l'appli entre-temps. */
+        @JavascriptInterface public void openBackup(String text) {
+            try { Backup.store(MainActivity.this, text); } catch (IOException e) { runOnUiThread(() -> say("Le stockage du téléphone est plein.")); return; }
+            runOnUiThread(() -> {
+                try { startActivityForResult(Backup.chooser(), BACKUP); }
+                catch (ActivityNotFoundException e) { say("Ce téléphone ne permet pas de choisir un fichier."); }
+            });
+        }
+        @JavascriptInterface public void keepBackup(String text) { Backup.keep(MainActivity.this, text); }
+        @JavascriptInterface public String backupState() { return Backup.state(MainActivity.this).toString(); }
+        @JavascriptInterface public void backupNow() { sendBackup(); }
+        @JavascriptInterface public void stopBackup() { Backup.stop(MainActivity.this); }
         /** Version installée, comparée par la page à celle en ligne. */
         @JavascriptInterface public String version() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }

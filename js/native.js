@@ -8,6 +8,11 @@ export const sharePhoto = (ref, data) => { if (bridge?.keepPhoto && data && !bri
 export function takePending() {
   try { return JSON.parse(bridge?.takePending() || '[]'); } catch { return []; }
 }
+/** Les séances du minuteur du widget, à partir de la version 1.7. */
+export function takeSessions() {
+  try { return JSON.parse(bridge?.takeSessions?.() || '[]'); } catch { return []; }
+}
+export const timesReading = !!bridge?.takeSessions;
 export const saveFile = (name, text, type) => bridge.saveFile(name, text, type);
 export const openUrl = (url) => (bridge ? bridge.openUrl(url) : window.open(url, '_blank', 'noopener'));
 /** L'appli Android lit elle-même la Kobo branchée, à partir de la version 1.4 ; sa réponse arrive dans `window.lectureKobo`. */
@@ -31,6 +36,13 @@ export const reminderState = () => bridge.reminderState();
 export const enableReminder = (on) => bridge.enableReminder(on);
 export const tryReminder = () => bridge.tryReminder();
 export const notificationSettings = () => bridge.notificationSettings();
+/** La sauvegarde automatique : à partir de la version 1.7. Réponse dans `window.lectureBackup` après le choix du fichier et après un envoi. */
+export const backsUp = !!bridge?.openBackup;
+export const backupState = () => JSON.parse(bridge.backupState());
+export const openBackup = (text) => bridge.openBackup(text);
+export const keepBackup = (text) => bridge.keepBackup(text);
+export const backupNow = () => bridge.backupNow();
+export const stopBackup = () => bridge.stopBackup();
 /** Version installée de l'appli Android. Jusqu'à la 1.6 elle ne la donne pas : on la déduit de ce qu'elle sait faire. */
 export const version = () => (bridge?.version ? bridge.version() : reminds ? '1.6' : sendsImage ? '1.5' : readsKobo ? '1.4' : '1.3');
 export const pinWidget = () => bridge.pinWidget();
