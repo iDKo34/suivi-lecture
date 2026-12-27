@@ -1,5 +1,5 @@
 import {
-  STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes,
+  STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, absentTomes,
   recommend, discoveryQueries, widgetBooks, applyWidget, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
   groupBooks, bySeries, pilesOf, FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
 } from './logic.js';
@@ -446,18 +446,25 @@ function rayPage(kind, key) {
 }
 function seriesPage(key) {
   const s = seriesMap(state.books).get(key); if (!s) return h`${rayHead('serie', 'Série introuvable', 'Plus aucun tome ici.', '')}`;
-  const read = readCount(s.books); const total = state.totals[key]; const who = [...new Set(s.books.flatMap((b) => b.authors))].slice(0, 3).join(', ');
+  const read = readCount(s.books); const total = state.totals[key]; const absent = absentOf(s); const all = [...s.books, ...absent].sort((x, y) => x.volume - y.volume); const who = [...new Set(s.books.flatMap((b) => b.authors))].slice(0, 3).join(', ');
   return h`${rayHead('serie', s.name, h`${who && h`${who}<br>`}${total ? `${read} lus sur ${total} tomes` : `${n2(s.books.length, 'tome')}, ${n2(read, 'lu')}`}`, h`<button class="btn quiet" data-act="series" data-v="${key}">Gérer</button>`)}
-    <div class="tiles four">${s.books.map((b) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
-      <span class="state"><b class="num">Tome ${b.volume}</b><br>${stateOf(b)}</span></a>`)}</div>`;
+    <div class="tiles four">${all.map((b) => (!b.id ? absentTile(b, s) : h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
+      <span class="state"><b class="num">Tome ${b.volume}</b><br>${stateOf(b)}</span></a>`))}</div>`;
+}
+/** Un tome absent de l'appli, à sa place ; le toucher propose de l'ajouter. */
+const absentTile = (t, s) => h`<button type="button" class="tile absent" data-act="add-tome" data-v="${s.key}#${t.volume}" aria-label="Ajouter le tome ${t.volume}${t.title ? ` : ${t.title}` : ''}, il te manque">
+  <span class="slot">${cover({ title: '', series: s.name, volume: t.volume, authors: [], cover: t.cover || '' }, 'fill')}<b class="num">${t.volume}</b></span><span class="state"><b class="num">Tome ${t.volume}</b><br>Manque</span></button>`;
+/** Les tomes que je n'ai pas, et la place du prochain. */
+function absentOf(s) {
+  const ghosts = absentTomes(s.books, found.series[s.key], state.totals[s.key]); const next = nextInSeries(s, state.totals, found.series);
+  if (next && !next.known && !ghosts.some((t) => t.volume === next.item.volume)) ghosts.push({ volume: next.item.volume, title: '' });
+  return ghosts;
 }
 /** Tous les tomes d'une série, avec la place du prochain s'il n'est pas encore dans l'appli. */
 function seriesBlock(b) {
   if (!b.series || b.volume == null) return '';
   const key = norm(b.series); const s = seriesMap(state.books).get(key); const total = state.totals[key];
-  const read = s.books.filter((o) => o.status === 'lu').length; const next = nextInSeries(s, state.totals, found.series);
-  const list = found.series[key]; const ghosts = missingTomes(s.books, list).filter((t) => !total || t.volume <= total);
-  if (next && !next.known && !ghosts.some((t) => t.volume === next.item.volume)) ghosts.push({ volume: next.item.volume, title: '' });
+  const read = readCount(s.books); const ghosts = absentOf(s);
   const all = [...s.books, ...ghosts].sort((x, y) => x.volume - y.volume);
   return h`<section><div class="head"><div><h2>La série</h2><p class="small soft">${total ? `${read} lus sur ${total} tomes` : n2(read, 'tome lu', 'tomes lus')}</p></div>
     <button class="btn quiet" data-act="series" data-v="${key}">Gérer</button></div>
