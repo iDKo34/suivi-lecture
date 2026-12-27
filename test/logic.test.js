@@ -174,3 +174,11 @@ test('piles : une par série, les livres seuls à part', () => {
   const books = [mk({ title: 'Seul' }), mk({ series: 'Dreamland', volume: 2 }), mk({ series: 'dreamland', volume: 1 }), mk({ title: 'Autre' })].sort(L.bySeries);
   assert.deepEqual(L.pilesOf(books).map((p) => [p.key, p.books.length, p.books[0].volume ?? null]), [['', 1, null], ['dreamland', 2, 1], ['', 1, null]]);
 });
+test('tomes absents : les trous sont comblés même sans catalogue', () => {
+  const own = (...v) => v.map((volume) => mk({ series: 'S', volume }));
+  const vols = (...a) => L.absentTomes(...a).map((t) => t.volume);
+  assert.deepEqual(vols(own(1, 2, 5), undefined, undefined), [3, 4]);
+  assert.deepEqual(vols(own(2), { tomes: [{ volume: 3, title: 'T' }] }, 4), [1, 3, 4]);
+  assert.deepEqual(vols(own(50), undefined, 110), [47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60], 'une série de cent tomes ne noie pas les tiens');
+  assert.deepEqual(vols(own(1, 2), { tomes: [{ volume: 3, title: '' }] }, 2), []);
+});

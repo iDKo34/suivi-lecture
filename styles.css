@@ -260,3 +260,6 @@ a.idea { text-decoration: none; }
 .wallShot { height: 100%; min-height: 240px; display: grid; place-items: center; } .wallShot img { display: block; max-width: 100%; max-height: calc(100dvh - 268px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 16px; box-shadow: 0 0 0 1px #3c3c42; }
 .storyFoot { flex: none; padding-top: 16px; } .steps2 { display: flex; justify-content: space-between; } .steps2 .btn { background: var(--dark); } .steps2 .btn.next { background: #fff; color: #111113; font-weight: 700; padding-inline: 28px; }
 .story.end .storyFoot p { color: var(--soft); margin-bottom: 10px; text-align: center; } .story.end .btn.main { background: #ffc98a; color: #35160a; } .story.end .storyFoot .quiet { margin-top: 6px; }
+/* Tomes absents : la couverture en fantôme, ou le numéro quand elle est inconnue */
+.absent { width: 100%; } .slot { position: relative; display: block; } .absent .ph b { visibility: hidden; } .four .absent .state b { color: var(--soft); }
+.absent .cover { filter: grayscale(1) brightness(.5); opacity: .75; } .absent .slot > .num { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.5rem; color: #8d8d95; } .absent .slot:has(img) > .num { display: none; }

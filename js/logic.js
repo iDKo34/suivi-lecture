@@ -321,6 +321,15 @@ export function missingTomes(books, list) {
   return all.filter((t) => t.volume >= Math.min(...mine) - 3 && t.volume <= Math.max(...mine) + 10);
 }
 
+/** Comme `missingTomes`, plus les trous que les catalogues ignorent : avant ton dernier tome, et jusqu'au dernier de la série s'il est connu. */
+export function absentTomes(books, list, total) {
+  const mine = books.map((b) => b.volume); const known = missingTomes(books, list).filter((t) => !total || t.volume <= total);
+  const max = Math.max(...mine); const from = Math.max(1, Math.floor(Math.min(...mine)) - 3); const to = Math.min(total || max, max + 10);
+  const start = to <= 30 ? 1 : from;
+  for (let v = start; v <= to; v++) if (!mine.includes(v) && !known.some((t) => t.volume === v)) known.push({ volume: v, title: '' });
+  return known.sort((a, b) => a.volume - b.volume);
+}
+
 // ---------- Recommandations ----------
 
 /**
