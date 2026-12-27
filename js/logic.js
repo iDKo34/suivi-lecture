@@ -696,7 +696,7 @@ export function cleanBook(raw, now = Date.now()) {
 export const uid = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function emptyState() {
-  return { version: 1, books: [], days: [], sessions: [], people: [], totals: {}, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
+  return { version: 1, books: [], days: [], sessions: [], people: [], totals: {}, quiet: {}, alerts: true, dismissed: {}, goals: {}, reminder: { time: '21:00', days: [0, 1, 2, 3, 4, 5, 6] }, lastExport: null, createdAt: Date.now() };
 }
 export function cleanState(raw) {
   const base = emptyState();
@@ -710,6 +710,7 @@ export function cleanState(raw) {
     days: [...new Set((Array.isArray(r.days) ? r.days : []).filter((d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d)))],
     sessions: (Array.isArray(r.sessions) ? r.sessions : []).map(cleanSession).filter(Boolean),
     people: (Array.isArray(r.people) ? r.people : []).map((p) => str(p, 60)).filter(Boolean).slice(0, 12), // à qui j'ai déjà prêté, le dernier d'abord
+    alerts: r.alerts !== false, quiet: numbers(r.quiet, 1), // les nouveaux tomes : tous, et les séries dont je ne veux pas être prévenu
     totals: numbers(r.totals, 9999), dismissed: numbers(r.dismissed, 1e14), goals: numbers(r.goals, 5000),
     reminder: { time: /^([01]\d|2[0-3]):[0-5]\d$/.test(r.reminder?.time) ? r.reminder.time : base.reminder.time, days },
     lastExport: date(r.lastExport), createdAt: date(r.createdAt) || base.createdAt,

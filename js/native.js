@@ -51,6 +51,11 @@ export const openBackup = (text) => bridge.openBackup(text);
 export const keepBackup = (text) => bridge.keepBackup(text);
 export const backupNow = () => bridge.backupNow();
 export const stopBackup = () => bridge.stopBackup();
+/** Les nouveaux tomes, cherchés par l'appli Android à partir de la version 1.8. Réponse dans `window.lectureReleases`. */
+export const watches = !!bridge?.watchSeries;
+export const watchSeries = (list) => bridge.watchSeries(JSON.stringify(list));
+export const releases = () => JSON.parse(bridge.releases());
+export const checkReleases = () => bridge.checkReleases();
 /** Version installée de l'appli Android. Jusqu'à la 1.6 elle ne la donne pas : on la déduit de ce qu'elle sait faire. */
 export const version = () => (bridge?.version ? bridge.version() : reminds ? '1.6' : sendsImage ? '1.5' : readsKobo ? '1.4' : '1.3');
 export const pinWidget = () => bridge.pinWidget();

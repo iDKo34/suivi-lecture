@@ -271,6 +271,11 @@ a.idea { text-decoration: none; }
 .synopsis { margin-top: 6px; line-height: 1.5; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; } .synopsis.all { display: block; }
 .synMore { margin-left: -10px; } #synopsis:empty { display: none; }
 
+/* Nouveaux tomes */
+.newTome { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } h2 + .newTome { border-top: 0; }
+.newTome a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; color: inherit; text-decoration: none; } .newTome a b, .newTome a .small { display: block; } .newTome a b { font-weight: 650; line-height: 1.25; }
+.newTome .btn { flex: none; min-height: 44px; padding: 8px 14px; font-size: .92rem; } .soon { color: var(--accent); }
+
 /* Prêts */
 .avatar { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 22px; background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 1.1rem; }
 .lent { display: flex; align-items: center; gap: 14px; } .lent > div { min-width: 0; } .due { color: var(--accent); font-weight: 600; }
