@@ -372,7 +372,9 @@ function spine(b, link = true) {
 const shelf = (content) => h`<div class="shelf"><div class="rail">${content}</div></div>`;
 /** Ce qu'il reste à acheter : « À acheter », ou « Epub à acheter » quand l'autre format est déjà là. */
 const toBuy = (b) => { const copies = copiesOf(b); return b.owned ? Object.keys(copies).filter((f) => !copies[f]).map((f) => `${FORMATS[f]} à acheter`)[0] : 'À acheter'; };
-const tileOf = (b, buying) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
+/** La couverture dans l'onglet Livres : en fantôme tant que le livre n'est possédé dans aucun format. */
+const shown = (b, size = '') => cover(b, `${size} ${b.owned ? '' : 'ghosted'}`);
+const tileOf = (b, buying) => h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${shown(b, 'fill')}
   <span class="state">${buying ? toBuy(b) : stateOf(b)}</span></a>`;
 const stateOf = (b) => (b.status === 'encours' ? h`<em class="num">${progress(b)} %</em>` : !b.owned ? 'À acheter' : b.rating ? starText(b.rating) : STATUSES[b.status]);
 const rayLink = (kind, key) => `#/livres/${kind}/${encodeURIComponent(key)}`;
@@ -395,8 +397,9 @@ function pileOf({ key, name, books }) {
   const all = seriesMap(state.books).get(key).books; const read = readCount(all); const total = Math.max(state.totals[key] || 0, all.length);
   const now = all.find((b) => b.status === 'encours');
   const says = now ? `Tome ${now.volume}, ${progress(now)} %` : read === total ? 'Tout lu' : read ? `${read} sur ${total} lus` : all.every((b) => b.status === 'abandonne') ? 'Abandonnée' : 'À lire';
-  return h`<a class="tile pile ${books.length > 2 ? 'thick' : ''}" href="${rayLink('serie', key)}" aria-label="${name}, ${n2(books.length, 'tome')}, ${says.toLowerCase()}" ${tinted(books[0])}>
-    <span class="stackOf">${cover(books[0], 'fill')}<b class="count num">${books.length}</b></span>
+  const face = books.find((b) => b.owned) || books[0];
+  return h`<a class="tile pile ${face.owned ? '' : 'wanted'} ${books.length > 2 ? 'thick' : ''}" href="${rayLink('serie', key)}" aria-label="${name}, ${n2(books.length, 'tome')}, ${says.toLowerCase()}" ${tinted(face)}>
+    <span class="stackOf">${shown(face, 'fill')}<b class="count num">${books.length}</b></span>
     <span class="bar"><i style="width:${Math.round(100 * read / total)}%"></i></span><span class="state">${now ? h`<em class="num">${says}</em>` : says}</span></a>`;
 }
 const piled = (piles) => h`<div class="tiles ${piles.some((p) => p.books.length > 1) ? 'piled' : ''}">${piles.map((p) => (p.books.length > 1 ? pileOf(p) : tileOf(p.books[0])))}</div>`;
@@ -428,11 +431,11 @@ function seriesTab() {
   return h`${section(['Séries', n2(pilesOf(series).length, 'série')], series)}${section(['Livres seuls', n2(lone.length, 'livre')], lone)}`;
 }
 /** Une couverture par série, celles qui ont une image d’abord. */
-const faces = (books, n) => { const one = pilesOf([...books].sort(bySeries)).map((p) => p.books[0]); return [...one.filter(hasCover), ...one.filter((b) => !hasCover(b))].slice(0, n); };
+const faces = (books, n) => { const one = pilesOf([...books].sort(bySeries)).map((p) => p.books.find((b) => b.owned) || p.books[0]); return [...one.filter(hasCover), ...one.filter((b) => !hasCover(b))].slice(0, n); };
 const genreTiles = () => h`<div class="genres">${raysOf('genre').map((r) => h`<a href="${rayLink('genre', r.key)}" ${GENRE_COLORS[r.name] ? h`style="background:${GENRE_COLORS[r.name]}"` : ''}>
-  <b>${r.name}</b><span>${n2(r.books.length, 'livre')}</span><span class="faces" aria-hidden="true">${faces(r.books, 2).map((b) => cover(b))}</span></a>`)}</div>`;
+  <b>${r.name}</b><span>${n2(r.books.length, 'livre')}</span><span class="faces" aria-hidden="true">${faces(r.books, 2).map((b) => shown(b))}</span></a>`)}</div>`;
 const rayRows = (kind) => h`<div class="top">${raysOf(kind).map((r) => { const read = readCount(r.books);
-  return h`<a class="item" href="${rayLink(kind, r.key)}">${cover(faces(r.books, 1)[0], 'row')}<div><h3>${r.name}</h3>
+  return h`<a class="item" href="${rayLink(kind, r.key)}">${shown(faces(r.books, 1)[0], 'row')}<div><h3>${r.name}</h3>
     <p class="small soft">${n2(r.books.length, 'livre')}${kind === 'statut' ? '' : read === r.books.length ? ', tout lu' : read ? `, ${n2(read, 'lu')}` : ''}</p></div></a>`; })}</div>`;
 const rayHead = (kind, name, sub, side) => h`<button class="btn quiet" style="margin-left:-10px" data-act="ray-back" data-v="${kind}">${icon('back')}${RAYS[kind]}</button>
   <div class="head rayHead"><div><h1>${name}</h1><p class="soft">${sub}</p></div>${side}</div>`;
@@ -448,7 +451,7 @@ function seriesPage(key) {
   const s = seriesMap(state.books).get(key); if (!s) return h`${rayHead('serie', 'Série introuvable', 'Plus aucun tome ici.', '')}`;
   const read = readCount(s.books); const total = state.totals[key]; const absent = absentOf(s); const all = [...s.books, ...absent].sort((x, y) => x.volume - y.volume); const who = [...new Set(s.books.flatMap((b) => b.authors))].slice(0, 3).join(', ');
   return h`${rayHead('serie', s.name, h`${who && h`${who}<br>`}${total ? `${read} lus sur ${total} tomes` : `${n2(s.books.length, 'tome')}, ${n2(read, 'lu')}`}`, h`<button class="btn quiet" data-act="series" data-v="${key}">Gérer</button>`)}
-    <div class="tiles four">${all.map((b) => (!b.id ? absentTile(b, s) : h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${cover(b, 'fill')}
+    <div class="tiles four">${all.map((b) => (!b.id ? absentTile(b, s) : h`<a class="tile" href="#/livre/${b.id}" aria-label="${label(b)}, ${STATUSES[b.status].toLowerCase()}${b.rating ? `, ${b.rating} sur 5` : ''}${toBuy(b) ? `, ${toBuy(b).toLowerCase()}` : ''}">${shown(b, 'fill')}
       <span class="state"><b class="num">Tome ${b.volume}</b><br>${stateOf(b)}</span></a>`))}</div>`;
 }
 /** Un tome absent de l'appli, à sa place ; le toucher propose de l'ajouter. */
