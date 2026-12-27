@@ -18,8 +18,10 @@ import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 
+import org.junit.FixMethodOrder;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.junit.runners.MethodSorters;
 
 import java.io.File;
 import java.util.concurrent.CountDownLatch;
@@ -27,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /** Parcours complet : poser le widget, avancer depuis l'écran d'accueil, retrouver la page dans l'appli. */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING) // rappelDeLecture demande l'autorisation de notifier : aucun essai ne doit l'accorder avant lui
 @RunWith(AndroidJUnit4.class)
 public class WidgetTest {
     private final Instrumentation in = InstrumentationRegistry.getInstrumentation();
@@ -245,6 +248,39 @@ public class WidgetTest {
         n.click();
         until(a, "location.hash === '#/livre/thrawn'");
         assertEquals("l'appli est devant", c.getPackageName(), d.getCurrentPackageName());
+        in.runOnMainSync(a::finish);
+    }
+
+    /** Avis datés : montré à l'heure sans l'appli, reporté par un bouton, retiré par l'autre, et la page apprend les deux. */
+    @Test public void rappelsDates() throws Exception {
+        java.time.ZonedDateTime soir = java.time.ZonedDateTime.parse("2027-03-10T18:30:00+01:00[Europe/Paris]");
+        assertEquals("30 jours après, à l'heure d'origine", java.time.ZonedDateTime.parse("2027-04-09T10:00:00+02:00[Europe/Paris]").toInstant().toEpochMilli(),
+                Notices.later(java.time.ZonedDateTime.parse("2027-03-10T10:00:00+01:00[Europe/Paris]").toInstant().toEpochMilli(), 30, soir));
+        in.getUiAutomation().grantRuntimePermission(c.getPackageName(), android.Manifest.permission.POST_NOTIFICATIONS);
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        assertEquals("true", js(a, "LectureNative.noticesAllowed('pret')"));
+        js(a, "LectureNative.takeNoticeActs(); window.avis = (id, t, at) => ({ id, at, title: t + ' est chez Léa', text: 'Pense à le récupérer.', link: 'livre/' + id,"
+                + " actions: [{ act: 'rendu', text: 'Rendu' }, { act: 'plus', text: 'Dans 1 mois', days: 30 }] });"
+                + " LectureNative.setNotices('pret', JSON.stringify([avis('b1', 'Blacksad', Date.now() + 15000)])); 0");
+        d.pressHome();
+        d.openNotification();
+        find(By.text("Blacksad est chez Léa"), "l'avis à son heure");
+        Thread.sleep(1500);
+        shot("19-pret");
+        find(By.text("Dans 1 mois"), "reporter").click();
+        assertTrue("l'avis reporté disparaît", d.wait(Until.gone(By.text("Blacksad est chez Léa")), 10000));
+        js(a, "LectureNative.setNotices('sortie', JSON.stringify([{ id: 's', at: 1, title: 'Un nouveau tome', text: 'x', link: '' }])); 0");
+        find(By.text("Un nouveau tome"), "l'autre groupe, déjà à sa date");
+        js(a, "LectureNative.setNotices('sortie', '[]'); 0");
+        assertTrue("un avis retiré par la page disparaît", d.wait(Until.gone(By.text("Un nouveau tome")), 10000));
+        js(a, "LectureNative.setNotices('pret', JSON.stringify([avis('h', 'La Horde', 1)])); 0");
+        find(By.text("La Horde est chez Léa"), "second avis");
+        find(By.text("Rendu"), "rendu").click();
+        assertTrue("l'avis rendu disparaît", d.wait(Until.gone(By.text("La Horde est chez Léa")), 10000));
+        assertEquals("\"b1 plus true,h rendu false\"", js(a, "JSON.parse(LectureNative.takeNoticeActs()).map((x) => `${x.id} ${x.act} ${x.next > Date.now() + 28 * 864e5}`).join()"));
+        assertEquals("\"[]\"", js(a, "LectureNative.takeNoticeActs()"));
+        d.pressHome();
         in.runOnMainSync(a::finish);
     }
 

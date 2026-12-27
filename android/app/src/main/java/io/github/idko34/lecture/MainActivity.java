@@ -74,7 +74,8 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "LectureNative");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
-        Reminder.plan(this); // un arrêt forcé de l'appli efface l'alarme
+        Reminder.plan(this); // un arrêt forcé de l'appli efface les alarmes
+        Notices.plan(this);
         if (state == null || web.restoreState(state) == null) web.loadUrl(target(getIntent()));
     }
 
@@ -163,6 +164,7 @@ public class MainActivity extends Activity {
     private static void grant(PermissionRequest r) { r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); }
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code == NOTIFY) Notices.plan(this); // un avis attendait peut-être l'autorisation
         if (code != CAMERA || asking == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) grant(asking); else asking.deny();
         asking = null;
@@ -271,7 +273,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setReminder(String time, String days) { Reminder.set(MainActivity.this, time, days); }
         @JavascriptInterface public void enableReminder(boolean on) {
             Reminder.enable(MainActivity.this, on);
-            if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            if (on) askNotify();
+        }
+        /** Avis datés d'un groupe, voir Notices. */
+        @JavascriptInterface public void setNotices(String group, String list) { Notices.set(MainActivity.this, group, list); }
+        @JavascriptInterface public String takeNoticeActs() { return Notices.takeActs(MainActivity.this); }
+        @JavascriptInterface public boolean noticesAllowed(String group) { return Notices.allowed(MainActivity.this, group); }
+        @JavascriptInterface public void askNotify() {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                 runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
         }
         @JavascriptInterface public void tryReminder() { Reminder.show(MainActivity.this); }
