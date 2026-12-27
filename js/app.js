@@ -7,7 +7,8 @@ import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favou
 import { drawWall } from './mur.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
-import { search, findCovers, byIsbn, byTome, seriesName, discover, details, synopsisOf, seriesOf, tomesOf, builtin } from './api.js';
+import { search, findCovers, byIsbn, byTome, seriesName, discover, details, synopsisOf, seriesOf, tomesOf, builtin, about as aboutSeries } from './api.js';
+import { watched, fresh, says } from './sorties.js';
 import { corrections, untangle, changes } from './verif.js';
 import { isbn10, isbn13 } from './bnf.js';
 import { startScan } from './scan.js';
@@ -79,6 +80,7 @@ function toast(text, undo) {
 /** Donne au widget les livres en cours, avec les couleurs de leur couverture. */
 function publishShelf() {
   if (!native.isNative) return;
+  followSeries();
   native.setReminder(state.reminder);
   native.publish(widgetBooks(state.books).map((w) => {
     const b = get(w.id); const t = tint(b.cover, tintName(b));
@@ -87,6 +89,19 @@ function publishShelf() {
     return { ...w, sec, read, deep: hex(t.deep), light: hex(t.light), on: hex(t.on) };
   }));
 }
+/** Les nouveaux tomes que l'appli Android a trouvés : { at, error, found }. */
+let releases = native.watches ? native.releases() : { found: {} };
+/** Lui donne les séries à surveiller ; aucune si les alertes sont coupées. */
+function followSeries() {
+  if (!native.watches) return;
+  native.watchSeries(state.alerts ? watched(state, found.series, aboutSeries) : []);
+  releases = native.releases();
+}
+const newTomes = () => (state.alerts ? fresh(releases.found, state.books) : []);
+window.lectureReleases = () => {
+  const old = JSON.stringify(releases); releases = native.releases();
+  if (old !== JSON.stringify(releases) && ['', 'reglages'].includes(route().name) && !sheet.open) render();
+};
 function commit() {
   if (!save()) toast('Enregistrement impossible : le stockage du téléphone est plein.');
   publishShelf(); backupSoon();
@@ -357,6 +372,15 @@ function ideaBlock(list) {
       <b>${label(p.item)}</b><span class="state">${sourceText(p)}</span></button>`)}</div>
     ${n > IDEAS && h`<button type="button" class="btn wide" data-act="more-ideas">Montre-m’en d’autres</button>`}</section>`;
 }
+/** Les tomes qui sortent bientôt ou viennent de sortir, dans mes séries. */
+function newsBlock() {
+  const list = newTomes().slice(0, 4); if (!list.length) return '';
+  return h`<section><h2>Nouveaux tomes</h2>${list.map((t) => {
+    const name = `${t.series}, tome ${t.volume}`; const b = t.book || { ...tomeOf(t), title: name };
+    return h`<div class="newTome"><a href="${rayLink('serie', t.key)}">${cover(b, 'row')}<span><b>${name}</b><span class="small ${t.out ? 'soft' : 'soon'}">${says(t)}</span></span></a>
+      ${t.book ? h`<span class="small soft">À acheter</span>` : h`<button type="button" class="btn" data-act="tome-buy" data-v="${t.key}#${t.volume}" aria-label="Mettre ${name} à acheter">À acheter</button>`}</div>`; })}</section>`;
+}
+const tomeOf = (t) => tomeItem(t.series, t.volume, t.near, found.series[t.key]);
 /** Change les idées sans redessiner le reste de l'accueil ; le bouton touché garde le focus. */
 function repaintIdeas(focus) {
   const el = $('#ideas'); if (!el) return;
@@ -423,7 +447,7 @@ function home() {
   thread = [read[0] && { role: 'lu', book: read[0] }, hero && { role: 'cur', book: hero }, list[0] && { role: 'next', book: list[0].item, pick: list[0] }].filter(Boolean);
   return h`${thread.length ? threadBlock(others) : h`<h1>Que lire ensuite ?</h1><p class="soft top">Rien à proposer pour l’instant. Ajoute des livres à ta pile ou note ceux que tu as lus.</p>`}
     ${stale && h`<p class="small soft top">${label(stale)} n’a pas bougé depuis ${n2(Math.floor((Date.now() - stale.updatedAt) / DAY), 'jour')}.</p>`}
-    ${readRow(read.slice(1, 6))}${ideaBlock(list.slice(1))}
+    ${newsBlock()}${readRow(read.slice(1, 6))}${ideaBlock(list.slice(1))}
     ${goalBlock()}
     ${backupCard()}`;
 }
@@ -537,12 +561,16 @@ function seriesPage(key) {
       <span class="state"><b class="num">Tome ${b.volume}</b><br>${stateOf(b)}</span></a>`))}</div>`;
 }
 /** Un tome absent de l'appli, à sa place ; le toucher propose de l'ajouter. */
-const absentTile = (t, s) => h`<button type="button" class="tile absent" data-act="add-tome" data-v="${s.key}#${t.volume}" aria-label="Ajouter le tome ${t.volume}${t.title ? ` : ${t.title}` : ''}, il te manque">
-  <span class="slot">${cover({ title: '', series: s.name, volume: t.volume, authors: [], cover: t.cover || '' }, 'fill')}<b class="num">${t.volume}</b></span><span class="state"><b class="num">Tome ${t.volume}</b><br>Manque</span></button>`;
+const absentTile = (t, s) => h`<button type="button" class="tile absent" data-act="add-tome" data-v="${s.key}#${t.volume}" aria-label="Ajouter le tome ${t.volume}${t.title ? ` : ${t.title}` : ''}, ${t.says ? t.says.toLowerCase() : 'il te manque'}">
+  <span class="slot">${cover({ title: '', series: s.name, volume: t.volume, authors: [], cover: t.cover || '' }, 'fill')}<b class="num">${t.volume}</b></span><span class="state"><b class="num">Tome ${t.volume}</b><br>${t.says ? h`<span class="soon">${t.says}</span>` : 'Manque'}</span></button>`;
 /** Les tomes que je n'ai pas, et la place du prochain. */
 function absentOf(s) {
   const ghosts = absentTomes(s.books, found.series[s.key], state.totals[s.key]); const next = nextInSeries(s, state.totals, found.series);
   if (next && !next.known && !ghosts.some((t) => t.volume === next.item.volume)) ghosts.push({ volume: next.item.volume, title: '' });
+  for (const n of newTomes().filter((x) => x.key === s.key && !x.book)) {
+    const t = ghosts.find((x) => x.volume === n.volume); const says1 = says(n);
+    if (t) ghosts[ghosts.indexOf(t)] = { ...t, says: says1 }; else ghosts.push({ volume: n.volume, title: '', says: says1 });
+  }
   return ghosts;
 }
 /** Tous les tomes d'une série, avec la place du prochain s'il n'est pas encore dans l'appli. */
@@ -1064,6 +1092,15 @@ function reminderBlock() {
   if (on === 'blocked') return h`<p class="soft small">Android bloque les notifications de Lecture. Autorise-les pour recevoir le rappel.</p>${when}<div class="row top"><button class="btn main" data-act="remind-settings">Ouvrir les réglages Android</button><button class="btn" data-act="remind-off">Désactiver</button></div>`;
   return h`<p class="soft small">${r.days.length ? 'Notifications activées. Touche celle que tu reçois pour ouvrir ton livre.' : 'Choisis au moins un jour pour recevoir le rappel.'}</p>${when}<div class="row top"><button class="btn" data-act="remind-try">Voir un exemple</button><button class="btn" data-act="remind-off">Désactiver</button></div>`;
 }
+function newsSettings() {
+  if (!state.alerts) return h`<p class="soft small">Une notification le matin où un nouveau tome d’une de tes séries sort.</p><button class="btn main top" data-act="news-on">Activer les alertes</button>`;
+  const n = watched(state, found.series, aboutSeries).length; const { at, error } = releases;
+  const off = h`<button class="btn" data-act="news-off">Désactiver</button>`;
+  if (!native.noticesAllowed('sortie')) return h`<p class="soft small">Android bloque les notifications de Lecture. Les nouveaux tomes restent visibles sur l’accueil.</p><div class="row top"><button class="btn main" data-act="news-on">Autoriser</button><button class="btn" data-act="remind-settings">Réglages Android</button>${off}</div>`;
+  const last = !n ? 'Ajoute un tome d’une série pour la suivre.' : error ? 'La BnF n’a pas répondu à la dernière recherche. L’appli réessaiera.' : at ? `Dernière recherche le ${fdate(at)}.` : 'La première recherche se fera dès que possible.';
+  return h`<p class="soft small">Une notification le matin de la sortie. ${n ? `${n2(n, 'série suivie', 'séries suivies')}. ` : ''}${last}</p>
+    <p class="soft small top">Certains éditeurs n’annoncent pas leurs dates : leurs tomes sont alors signalés une à deux semaines après la sortie. Pour couper une série, ouvre-la puis touche « Gérer ».</p><div class="row top">${off}</div>`;
+}
 /** Les états de `ui.update` : '', look, none, site, apk, load, offline, failed. */
 function updateBlock() {
   const u = ui.update; const busy = u === 'look' || u === 'load';
@@ -1131,6 +1168,7 @@ function backupNow() {
 function settings() {
   return h`<h1>Réglages</h1>
     <section><h2>Rappel de lecture</h2>${reminderBlock()}</section>
+    ${native.watches && h`<section><h2>Nouveaux tomes</h2>${newsSettings()}</section>`}
     ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.${native.timesReading && ' « Lire » lance le minuteur, qui calcule ta vitesse de lecture.'}</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
     <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button></section>
     ${state.books.length ? h`<section><h2>Vérifier mes livres</h2><p class="soft small">Compare tes fiches aux catalogues : titres, séries, auteurs, pages et couvertures. Tu choisis ensuite quoi corriger.</p><button class="btn top" data-act="verify">Vérifier mes livres</button></section>` : ''}
@@ -1313,6 +1351,7 @@ function seriesSheet(key) {
   openSheet(h`<form id="total" data-key="${key}" class="stack"><h2>${s.name}</h2>
     <label class="f">Nombre de tomes, si la série est terminée<input name="total" inputmode="numeric" value="${state.totals[key]}"></label>
     <p class="small soft">L’appli arrête de proposer une suite après le dernier tome.</p>
+    ${native.watches && state.alerts && h`<div class="chips">${chip('news-mute', key, 'Me prévenir des nouveaux tomes', !state.quiet[key])}</div>`}
     ${n && !n.known && h`<button type="button" class="btn" data-act="next-volume" data-v="${key}">Ajouter le tome ${n.item.volume}</button>`}
     <button class="btn main wide">Enregistrer</button><button type="button" class="btn quiet wide" data-act="close">Fermer</button></form>`);
 }
@@ -1526,6 +1565,13 @@ const ACTIONS = {
   undismiss: () => { state.dismissed = {}; commit(); render(); toast('Tous les livres peuvent revenir.'); },
   'next-volume': (v) => { const n = nextInSeries(seriesMap(state.books).get(v), state.totals, found.series); if (sheet.open) closeSheet(); openForm(n.item); },
   'add-tome': (v) => { const [key, volume] = v.split('#'); const s = seriesMap(state.books).get(key); openForm(tomeItem(s.name, Number(volume), s.books[0], found.series[key])); },
+  'tome-buy': (v) => {
+    const t = newTomes().find((x) => `${x.key}#${x.volume}` === v); if (!t || t.book) return;
+    const b = addBook({ ...tomeOf(t), status: 'alire', ...withCopies({ papier: false }) }); render();
+    toast(`${label(b)} est à acheter.`, () => { state.books = state.books.filter((x) => x.id !== b.id); commit(); render(); });
+  },
+  'news-on': () => { state.alerts = true; commit(); native.askNotify(); native.checkReleases(); render(); }, 'news-off': () => { state.alerts = false; commit(); render(); },
+  'news-mute': (v, el) => { if (state.quiet[v]) delete state.quiet[v]; else state.quiet[v] = 1; commit(); el.setAttribute('aria-pressed', !state.quiet[v]); },
   delete: (v) => {
     const i = state.books.findIndex((b) => b.id === v); const [b] = state.books.splice(i, 1); commit(); go('livres');
     toast(`${label(b)} est supprimé.`, () => { state.books.splice(i, 0, b); commit(); render(); });
@@ -1669,5 +1715,6 @@ window.lectureBack = () => { if (sheet.open) { closeSheet(); return true; } if (
 prunePhotos();
 syncWidget();
 render();
+if (native.watches && navigator.onLine) native.checkReleases(); // ne demande rien si c'est trop tôt
 backupSoon(); // rattrape ce qui n'a pas été confié la dernière fois
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

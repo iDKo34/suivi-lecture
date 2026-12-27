@@ -283,6 +283,15 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                 runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
         }
+        /** Nouveaux tomes des séries suivies, voir Releases. Réponse dans lectureReleases() après une recherche demandée. */
+        @JavascriptInterface public void watchSeries(String list) { Releases.watch(MainActivity.this, list); }
+        @JavascriptInterface public String releases() { return Releases.state(MainActivity.this); }
+        @JavascriptInterface public void checkReleases() {
+            new Thread(() -> {
+                Releases.check(MainActivity.this);
+                runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript("window.lectureReleases && lectureReleases()", null); });
+            }).start();
+        }
         @JavascriptInterface public void tryReminder() { Reminder.show(MainActivity.this); }
         @JavascriptInterface public void notificationSettings() {
             runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));

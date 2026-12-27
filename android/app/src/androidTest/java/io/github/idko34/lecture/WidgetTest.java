@@ -281,6 +281,54 @@ public class WidgetTest {
         in.runOnMainSync(a::finish);
     }
 
+    private static int tome(String title, String series) { return Announcements.volume(title, new Announcements.Series(java.util.List.of(series), "", 0, 0)); }
+
+    /** Les titres tels que les éditeurs les déclarent, puis le tri entre nouveautés, rééditions et homonymes. */
+    @Test public void reconnaitLesNouveauxTomes() {
+        assertEquals(114, tome("One Piece - Édition originale - Tome 114", "One Piece"));
+        assertEquals(17, tome("Spy x Family - tome 17 - collector", "Spy × Family"));
+        assertEquals(17, tome("Les Carnets de l'apothicaire T17", "Les Carnets de l’apothicaire"));
+        assertEquals(44, tome("Thorgal - Tome 44 - Yggdrasil", "Thorgal"));
+        for (String t : new String[]{"One Piece Vivre Card - Saison 01 - Tome 11", "One Piece - Calendrier 2027", "One Piece 1 à 3"}) assertEquals(t, 0, tome(t, "One Piece"));
+        assertEquals(0, tome("Jujutsu Kaisen Modulo T01", "Jujutsu Kaisen"));
+        String item = "<div class=\"annonce-item\"><a class=\"visuAccueil\" title=\"%s\"\nhref=\"/x\"></a> Parution <img title=\"Paru\"/> %s <input type=\"hidden\" id=\"a\" name=\"a\" value=\"%s\"/></div>";
+        java.util.List<Announcements.Item> news = Announcements.readNews(String.format(item, "Saga T13", "06/01/2027", "Vaughan Brian K.") + String.format(item, "Saga T14", "06/01/2027", "Martin Luc")
+                + String.format(item, "Saga T05", "06/01/2027", "Vaughan Brian K.") + String.format(item, "Saga T12", "02/09/2026", "Vaughan Brian K."));
+        Announcements.Series s = new Announcements.Series(java.util.List.of("Saga"), "Brian K. Vaughan Fiona Staples", 3, 12);
+        assertEquals("ni l'homonyme, ni la réédition, ni l'ancien", java.util.Set.of(13), Announcements.pick(s, news, java.time.LocalDate.of(2026, 12, 27)).keySet());
+        assertEquals("page changée", null, Announcements.readNews("<html>Maintenance</html>"));
+        java.time.ZonedDateTime soir = java.time.ZonedDateTime.parse("2026-12-27T22:30:00+01:00[Europe/Paris]");
+        assertEquals(java.time.Instant.parse("2027-02-03T08:00:00Z").toEpochMilli(), Releases.when(java.time.LocalDate.of(2027, 2, 3), soir));
+        assertEquals("pas la nuit", java.time.Instant.parse("2026-12-28T08:00:00Z").toEpochMilli(), Releases.when(null, soir));
+    }
+
+    /** Un tome trouvé devient une notification, une seule ; la première recherche d'une série reste muette. Puis les vrais sites de la BnF. */
+    @Test public void nouveauxTomes() throws Exception {
+        in.getUiAutomation().grantRuntimePermission(c.getPackageName(), android.Manifest.permission.POST_NOTIFICATIONS);
+        String watch = "[{\"key\":\"serie d essai\",\"names\":[\"Série d’essai\"],\"people\":\"\",\"after\":3,\"known\":0}]";
+        Releases.watch(c, "[]");
+        Releases.watch(c, watch);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        Announcements.Item out = new Announcements.Item("x", "", today.minusDays(2), null), soon = new Announcements.Item("x", "", today.plusDays(9), null);
+        Releases.keep(c, "serie d essai", java.util.Map.of(4, out), true);
+        d.openNotification();
+        assertTrue("première recherche muette", !d.wait(Until.hasObject(By.textStartsWith("Série d’essai")), 4000));
+        Releases.keep(c, "serie d essai", java.util.Map.of(4, out, 5, soon, 6, out), true);
+        String kept = Releases.state(c);
+        assertTrue(kept, kept.contains("\"volume\":5,\"date\":\"" + today.plusDays(9)));
+        int hour = java.time.LocalTime.now().getHour();
+        if (hour >= 9 && hour < 21) { find(By.text("Série d’essai, tome 6"), "le tome sorti"); Thread.sleep(1000); shot("20-sortie"); }
+        assertTrue("le tome à venir attend son jour", !d.hasObject(By.text("Série d’essai, tome 5")));
+        d.pressHome();
+
+        Releases.watch(c, "[{\"key\":\"blue lock\",\"names\":[\"Blue Lock\"],\"people\":\"\",\"after\":1,\"known\":0},{\"key\":\"one piece\",\"names\":[\"One Piece\"],\"people\":\"\",\"after\":100,\"known\":0}]");
+        Releases.check(c);
+        // Écrit sans faire échouer l'essai : le site peut être en panne.
+        try (java.io.FileWriter w = new java.io.FileWriter(new File(c.getExternalFilesDir(null), "bnf.txt"))) { w.write(Releases.state(c)); }
+        Releases.watch(c, "[]");
+        assertEquals("tout est arrêté", null, c.getSystemService(android.app.job.JobScheduler.class).getPendingJob(Releases.DAILY));
+    }
+
     @Test public void widgetEtAppliRestentAccordes() throws Exception {
         MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until(a, "!!document.querySelector('h1') && !!window.LectureNative && !!window.lectureResume");

@@ -54,6 +54,10 @@ const entryOf = (b) => {
   const name = norm(titleParts(b.series).join(' '));
   return SERIES.find((e) => e.names.some((n) => norm(n) === name) && (!b.authors?.length || sameAuthor({ author_name: e.authors }, b.authors)));
 };
+/** Ce que la liste intégrée sait d'une série : ses autres noms, et `over` si elle est terminée (seules celles sans titres de tomes le disent). */
+export function about(b) {
+  const e = entryOf(b); return { names: e?.names || [], over: !!e?.titles.length && e.titles.every((t) => !t.length) };
+}
 /** Les tomes connus sans réseau, ou null. */
 export function builtin(b) {
   const e = entryOf(b);
