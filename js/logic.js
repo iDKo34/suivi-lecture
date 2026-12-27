@@ -372,10 +372,9 @@ export function recommend({ books, totals = {}, dismissed = {}, catalog = [], li
     if (s && s.books.some((o) => o.status === 'lu' && opinion(o) < 0)) continue;
     const { score, why } = affinity(b, profile);
     const wait = waited(b.addedAt || now, now);
-    const reason = [whyText(why), wait ? `Dans ta pile depuis ${wait}.` : (why ? '' : 'Il t’attend dans ta pile à lire.')]
-      .filter(Boolean).join(' ');
+    const tail = wait ? `Dans ta pile depuis ${wait}.` : '';
     pool.push({
-      source: 'pile', item: b, known: true, reason,
+      source: 'pile', item: b, known: true, tail, reason: [whyText(why), tail || (why ? '' : 'Il t’attend dans ta pile à lire.')].filter(Boolean).join(' '),
       score: score + (b.owned ? 0.5 : 0) + Math.min(0.5, (now - (b.addedAt || now)) / DAY / 180),
     });
   }
@@ -387,7 +386,7 @@ export function recommend({ books, totals = {}, dismissed = {}, catalog = [], li
     const { score, why } = affinity(c, profile);
     if (score < -0.3) continue;
     pool.push({
-      source: 'decouverte', item: c, known: false,
+      source: 'decouverte', item: c, known: false, tail: c.pitch,
       score: score + (c.boost || 0) + (kinds.has(c.kind) ? 0.2 : 0) - (kinds.size && !kinds.has(c.kind) ? 0.4 : 0),
       reason: [whyText(why) || 'Une valeur sûre pour démarrer, tes notes affineront la suite.', c.pitch].filter(Boolean).join(' '),
     });
@@ -408,6 +407,42 @@ export function recommend({ books, totals = {}, dismissed = {}, catalog = [], li
   }
   pool.forEach(take);
   return picked;
+}
+
+const SHORT = 250;
+/** Se lit vite. Sans nombre de pages, on se fie au type : une BD, un manga ou un comics est court, un roman reste écarté. */
+const isShort = (b) => (b.pages ? b.pages < SHORT : b.kind !== 'roman');
+
+/** Les livres proches de `book`, par l'auteur ou le genre, du plus proche au moins proche. La raison parle alors de `book`. */
+function likeBook(picks, book) {
+  const profile = taste([book]); const series = norm(book.series);
+  return picks.filter((p) => !series || norm(p.item.series) !== series)
+    .map((p) => ({ p, ...affinity(p.item, profile) }))
+    .filter((x) => x.why && x.why.type !== 'k')
+    .sort((x, y) => y.score - x.score)
+    .map(({ p, why }) => (p.source === 'suite' ? p : { ...p, reason: [whyText(why), p.tail].filter(Boolean).join(' ') }));
+}
+
+/**
+ * Les propositions rangées par envie : [{ key, name, list }]. Une envie sans livre n'apparaît pas.
+ * « Un peu de tout » alterne les sources, pour que l'une ne cache pas les autres.
+ */
+export function moods(picks, books) {
+  const from = (s) => picks.filter((p) => p.source === s);
+  const lanes = [from('pile'), from('decouverte'), from('suite')];
+  const mixed = picks.flatMap((_, i) => lanes.map((l) => l[i]).filter(Boolean));
+  const loved = books.filter((b) => b.status === 'lu' && b.rating >= 4)
+    .sort((x, y) => y.rating - x.rating || (y.finishedAt || 0) - (x.finishedAt || 0));
+  let like = null;
+  for (const b of loved) { const list = likeBook(picks, b); if (list.length >= 3) { like = { name: `Comme ${b.series || b.title}`, list }; break; } }
+  return [
+    { key: 'tout', name: 'Un peu de tout', list: mixed },
+    { key: 'court', name: 'Court', list: mixed.filter((p) => isShort(p.item)) },
+    { key: 'comme', name: like?.name, list: like?.list || [] },
+    { key: 'series', name: 'Mes séries', list: from('suite') },
+    { key: 'pile', name: 'Ma pile', list: picks.filter((p) => p.known) },
+    { key: 'nouveau', name: 'Nouveau', list: from('decouverte') },
+  ].filter((m) => m.list.length);
 }
 
 /** Ce qu'on demande au catalogue en ligne, d'après les goûts. */

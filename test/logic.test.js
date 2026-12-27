@@ -107,6 +107,25 @@ test('un genre abandonné recule, un livre déjà là n’est pas redécouvert',
   assert.ok(r[0].item.genres.includes('Policier'));
 });
 test('bibliothèque vide : trois découvertes', () => assert.equal(L.recommend({ books: [], catalog: CATALOG }, opts).length, 3));
+test('les envies : chacune ses livres, sans envie vide', () => {
+  const books = [mk({ title: 'Dune', authors: ['Frank Herbert'], genres: ['Science-fiction'], status: 'lu', rating: 5 }),
+    mk({ series: 'Monster', volume: 1, kind: 'manga', genres: ['Policier'], status: 'lu', rating: 4 }), mk({ series: 'Monster', volume: 2, kind: 'manga', genres: ['Policier'] }),
+    mk({ title: 'Pavé', pages: 900 }), mk({ title: 'Mince', pages: 120 })];
+  const all = L.recommend({ books, catalog: CATALOG }, { ...opts, count: Infinity });
+  const by = Object.fromEntries(L.moods(all, books).map((m) => [m.key, m]));
+  const names = (k) => by[k].list.map((p) => L.label(p.item));
+  assert.equal(new Set(names('tout')).size, all.length);
+  assert.deepEqual(by.tout.list.slice(0, 3).map((p) => p.source), ['pile', 'decouverte', 'suite']);
+  assert.ok(names('court').includes('Mince') && names('court').includes('Monster, tome 2') && !names('court').includes('Pavé'));
+  assert.ok(!names('court').includes('Hypérion'), 'un roman sans nombre de pages n’est pas annoncé court');
+  assert.equal(by.comme.name, 'Comme Dune');
+  assert.ok(by.comme.list.every((p) => p.item.genres.includes('Science-fiction') && /«\u00a0Dune\u00a0»/.test(p.reason)));
+  assert.deepEqual(names('series'), ['Monster, tome 2']);
+  assert.deepEqual(names('pile').sort(), ['Mince', 'Monster, tome 2', 'Pavé']);
+  assert.ok(by.nouveau.list.every((p) => !p.known));
+  assert.deepEqual(L.moods(L.recommend({ books: [mk({ title: 'Seul', pages: 400 })] }, opts), []).map((m) => m.key), ['tout', 'pile']);
+  assert.deepEqual(L.moods([], []), []);
+});
 test('statuts et dates', () => {
   const b = mk({ pages: 200 }); const c = L.withStatus(b, 'encours', NOW); const d = L.withStatus({ ...c, page: 50 }, 'lu', NOW + 5);
   assert.equal(L.progress({ ...c, page: 50 }), 25); assert.equal(d.page, 200); assert.equal(d.finishedAt, NOW + 5); assert.equal(d.startedAt, NOW);
