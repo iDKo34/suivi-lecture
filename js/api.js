@@ -2,6 +2,7 @@ import { ROMAN, UNIVERSE, UNIVERSE_WORD, cleanBook, guessGenres, guessKind, labe
 import { SERIES } from './series.js';
 import { bookOf, isbn10, isbn13, pickBnf, pickTome, readRecords } from './bnf.js';
 import { coverQueries, isBox, sameBook, sharper } from './couv.js';
+import { pickSynopsis } from './synopsis.js';
 
 const FIELDS = 'key,title,author_name,author_alternative_name,cover_i,subject,publisher,first_publish_year,edition_count,number_of_pages_median,series_key,series_name,series_position,editions,editions.title,editions.cover_i,editions.isbn,editions.language,editions.publisher';
 const SUBJECTS = {
@@ -366,6 +367,47 @@ export async function findCovers(b, q, add) {
   const failed = res.filter((r) => r.status === 'rejected').length;
   if (failed === res.length) throw new Error('catalogues');
   return failed;
+}
+
+// ---------- Résumés ----------
+
+async function googleTexts(q, codes = []) {
+  const params = new URLSearchParams({ q, maxResults: '20', printType: 'books', country: 'FR', langRestrict: 'fr', key: GOOGLE_KEY });
+  const data = await getJson(`https://www.googleapis.com/books/v1/volumes?${params}`, { referrerPolicy: 'no-referrer-when-downgrade' });
+  return (data.items || []).map(({ volumeInfo: v = {} }) => ({
+    title: [v.title, v.subtitle].filter(Boolean).join(' : '), authors: v.authors || [], text: v.description || '', source: 'Google Books',
+    exact: (v.industryIdentifiers || []).some((x) => codes.includes(x.identifier)),
+  }));
+}
+async function bnfTexts(query, codes = []) {
+  return readRecords(await bnfXml(query, 20, 20000)).map(bookOf).filter((o) => o?.summary)
+    .map((o) => ({ title: [o.series, o.whole, o.title, o.extra].filter(Boolean).join(' '), volume: o.volume, authors: o.authors, text: o.summary, source: 'BnF', exact: o.isbns.some((i) => codes.includes(i)) }));
+}
+/**
+ * Le résumé français d'un livre : { text, source, volume }, ou null si les catalogues n'en ont pas. Échoue si aucun ne répond.
+ * Par ISBN d'abord, puis par titre ; `volume` : 1 quand c'est celui du premier tome.
+ */
+export async function synopsisOf(b) {
+  const isbn = b.isbn && isbn13(b.isbn); const codes = isbn ? [isbn, isbn10(isbn)].filter(Boolean) : [];
+  const list = []; let failed = 0; let asked = 0;
+  const ask = async (jobs) => {
+    const res = await Promise.allSettled(jobs); asked += res.length; failed += res.filter((r) => r.status === 'rejected').length;
+    list.push(...res.flatMap((r) => r.value || []).filter((o) => o.exact || !o.authors.length || sameAuthor({ author_name: o.authors }, b.authors || [])));
+    const hit = pickSynopsis(b, list); return hit && !hit.volume ? hit : null;
+  };
+  if (isbn) { const hit = await ask([googleTexts(`isbn:${isbn}`, codes), bnfTexts(`bib.isbn any "${codes.join(' ')}"`, codes)]); if (hit) return hit; }
+  for (const { title, author } of coverQueries(b)) {
+    const hit = await ask([googleTexts(`intitle:${title}${author ? ` inauthor:${author}` : ''}`), bnfTexts(`bib.title all "${title}"${author ? ` and bib.author all "${author}"` : ''}`)]);
+    if (hit) return hit;
+  }
+  if (b.series && b.volume > 1) {
+    const who = plain(surnameOf(b));
+    await ask([googleTexts(`intitle:${plain(b.series)} tome 1${who ? ` inauthor:${who}` : ''}`)]);
+  }
+  const hit = pickSynopsis(b, list);
+  // Un catalogue muet : on ne conclut pas que le résumé n'existe pas.
+  if (!hit && failed && (failed === asked || failed > asked / 2)) throw new Error('catalogues');
+  return hit;
 }
 
 // ---------- Séries ----------

@@ -7,7 +7,7 @@ import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favou
 import { drawWall } from './mur.js';
 import { CATALOG } from './catalog.js';
 import { state, prefs, found, save, savePrefs, saveFound, replaceState, persist } from './store.js';
-import { search, findCovers, byIsbn, byTome, seriesName, discover, details, seriesOf, tomesOf, builtin } from './api.js';
+import { search, findCovers, byIsbn, byTome, seriesName, discover, details, synopsisOf, seriesOf, tomesOf, builtin } from './api.js';
 import { corrections, untangle, changes } from './verif.js';
 import { isbn10, isbn13 } from './bnf.js';
 import { startScan } from './scan.js';
@@ -216,6 +216,44 @@ function showTidied() {
   if (['', 'livres', 'livre'].includes(route().name) && !sheet.open && !document.activeElement?.matches('input, textarea')) render();
 }
 
+// ---------- Résumés ----------
+// Ceux des catalogues restent dans `found`, retrouvables à tout moment ; seul un résumé écrit à la main est dans la fiche.
+const synKey = (b) => `${bookKey(b)}|${b.isbn || ''}`;
+const synopsis = (b) => (b.synopsis ? { text: b.synopsis } : found.synopsis?.[synKey(b)] || null);
+const seeking = new Map();
+/** Cherche le résumé d'un livre, une seule fois ; un livre sans résumé est retenté après deux semaines. Renvoie faux si les catalogues ne répondent pas. */
+function loadSynopsis(b) {
+  const key = synKey(b); const had = synopsis(b);
+  if (had && (had.text || Date.now() - had.at < 14 * DAY)) return true;
+  if (!navigator.onLine) return false;
+  if (!seeking.has(key)) {
+    seeking.set(key, synopsisOf(b).then((r) => { (found.synopsis ||= {})[key] = { at: Date.now(), ...r }; saveFound(); return true; })
+      .catch(() => false).finally(() => seeking.delete(key)));
+  }
+  return seeking.get(key);
+}
+function synopsisBlock(b, state) {
+  const s = synopsis(b); const mine = !sheet.open;
+  if (s?.text) {
+    const from = [s.volume && 'Résumé du tome 1, faute de mieux', s.source && `Source : ${s.source}`].filter(Boolean).join('. ');
+    return h`<h2>Résumé</h2><p class="synopsis">${s.text}</p><button type="button" class="btn quiet synMore" data-act="syn-more" aria-expanded="false" hidden>Lire la suite</button>
+      ${from && h`<p class="small soft">${from}</p>`}`;
+  }
+  if (state === 'wait') return h`<h2>Résumé</h2><p class="small soft" role="status">Recherche du résumé…</p>`;
+  if (!mine) return '';
+  return h`<h2>Résumé</h2><p class="small soft">${state === 'fail' ? 'Les catalogues ne répondent pas. Le résumé sera cherché à la prochaine ouverture.' : 'Aucun résumé en français trouvé. Tu peux en écrire un avec « Modifier ».'}</p>`;
+}
+/** Remplit le bloc du résumé sans redessiner la page : un avis en cours de saisie est gardé. */
+async function showSynopsis(b) {
+  const el = $('#synopsis', sheet.open ? sheet : view); if (!el) return;
+  const paint = (state) => {
+    el.innerHTML = put(synopsisBlock(b, state)); const p = $('.synopsis', el);
+    if (p) $('.synMore', el).hidden = p.scrollHeight <= p.clientHeight + 2;
+  };
+  const job = loadSynopsis(b); if (job instanceof Promise) paint('wait');
+  const ok = await job; if (el.isConnected) paint(ok ? '' : 'fail');
+}
+
 let finding = false;
 async function refreshFound() {
   const queries = discoveryQueries(state.books);
@@ -261,7 +299,9 @@ function pickSheet(i) {
   sheet.dataset.kind = 'pick';
   openSheet(h`<div class="stack"><div class="pick">${cover(b, 'mid')}<div class="grow"><p class="src">${sourceText(p)}</p><h2>${label(b)}</h2>
     <p class="small soft">${(b.authors || []).join(', ')}</p><p class="why">${p.reason}</p></div></div>
+    <div id="synopsis"></div>
     <div class="stack" style="gap:4px">${pickButtons(p, i)}</div></div>`);
+  showSynopsis(b);
 }
 
 const progressText = (b) => (b.unit === 'pages' && b.pages ? `Page ${b.page || 0} sur ${b.pages}, ${progress(b)} %`
@@ -628,6 +668,7 @@ function form() {
     <div><p class="lab">Genres, utiles pour les conseils</p><div class="chips">${GENRES.map((g) => chip('d-genre', g, g, d.genres.includes(g)))}</div></div>
     <div><p class="lab">Papier, epub, ou les deux</p><div id="d-copies">${copyChips('d-copy', d)}</div></div>
     <div class="two"><label class="f">Pages<input name="pages" inputmode="numeric" value="${d.pages}"></label><label class="f">ISBN<input name="isbn" inputmode="numeric" value="${d.isbn}"></label></div>
+    <label class="f">Résumé<textarea name="synopsis" maxlength="5000" placeholder="Laisse vide pour le chercher tout seul">${d.synopsis ?? synopsis(d)?.text}</textarea></label>
     <button class="btn main wide">Enregistrer</button>
   </form>`;
 }
@@ -639,6 +680,8 @@ function submitForm(el) {
   const keep = d.finishedAt && data.finished === isoDay(d.finishedAt);
   const finishedAt = keep ? d.finishedAt : data.finished ? new Date(`${data.finished}T12:00`).getTime() : null;
   const book = cleanBook({ ...old, ...d, ...data, finishedAt: (old || d).status === 'lu' ? finishedAt : null, ...(old ? { status: old.status, rating: old.rating } : {}) });
+  // Un résumé venu d'un catalogue et laissé tel quel n'est pas recopié dans la fiche.
+  if (book.synopsis && data.synopsis.replace(/\r\n/g, '\n').trim() === found.synopsis?.[synKey(d)]?.text) delete book.synopsis;
   // Une série effacée à la main ne revient pas toute seule.
   if (!book.series && (d.auto || d.ref || old?.series)) { found.looked[bookKey(book)] = 1e9; saveFound(); }
   const dup = duplicate(book, d.id);
@@ -734,6 +777,7 @@ function book(id) {
       <h1>${b.title || label(b)}</h1><p>${b.authors.join(', ')}</p>
       <p class="small">${[KINDS[b.kind], b.pages && `${b.pages} pages`].filter(Boolean).join(', ')}</p>
       ${!hasCover(b) && h`<button class="btn findCover" data-act="cover-find">Chercher une couverture</button>`}</div></div></section>
+    <section id="synopsis"></section>
     <section><h2>Statut</h2><div class="chips">${Object.entries(STATUSES).map(([k, t]) => chip('status', k, t, b.status === k))}</div>
       ${dates.map((d) => h`<p class="small soft" style="margin-top:10px">${d}</p>`)}</section>
     ${b.status === 'encours' && h`<section><div class="head"><h2>Progression</h2><span class="num soft">${progressText(b)}</span></div>
@@ -1349,6 +1393,7 @@ const ACTIONS = {
   'ray-back': () => { if (history.length > 1) history.back(); else go('livres'); },
   view: (v) => { prefs.view = v; savePrefs(); render(); },
   'pick-open': pickSheet,
+  'syn-more': (v, el) => { const open = el.getAttribute('aria-expanded') !== 'true'; el.setAttribute('aria-expanded', open); el.previousElementSibling.classList.toggle('all', open); el.textContent = open ? 'Réduire' : 'Lire la suite'; },
   mood: (v) => { ui.mood = v; ui.from = 0; repaintIdeas(`[data-v=${v}]`); },
   'more-ideas': () => { ui.from += IDEAS; repaintIdeas('[data-act=more-ideas]'); },
   // Toucher la couverture déjà au centre ouvre le livre.
@@ -1526,6 +1571,7 @@ function render() {
   $('#tabs').hidden = name === 'bilan'; if (name !== 'bilan') tale = null;
   dressPage(name, id);
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
+  if (shown) showSynopsis(shown);
   if (name === '') { refreshFound(); dressPicks(); }
   if (['', 'livres', 'livre'].includes(name)) tidySeries();
   if (shown?.series && shown.volume != null) {

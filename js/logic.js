@@ -547,6 +547,7 @@ export function cleanBook(raw, now = Date.now()) {
     updatedAt: date(r.updatedAt) || now,
     ...(r.readYear === 0 || (Number.isInteger(r.readYear) && r.readYear > 1900 && r.readYear < 3000) ? { readYear: r.readYear } : {}), // voir yearRead
     ...(isbns.length ? { isbns } : {}), // voir hasIsbn
+    ...(str(r.synopsis, 5000) ? { synopsis: str(r.synopsis, 5000) } : {}), // écrit à la main ; ceux des catalogues restent dans `found`
     ...(str(r.kobo) ? { kobo: str(r.kobo) } : {}), // le livre de la liseuse déjà relié à cette fiche
   };
 }
