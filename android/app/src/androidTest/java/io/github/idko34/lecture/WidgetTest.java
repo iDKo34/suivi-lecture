@@ -306,7 +306,7 @@ public class WidgetTest {
     }
 
     /** Un tome trouvé devient une notification, une seule ; la première recherche d'une série reste muette. Puis les vrais sites de la BnF. */
-    @Test public void nouveauxTomes() throws Exception {
+    @Test public void sortiesDesTomes() throws Exception {
         in.getUiAutomation().grantRuntimePermission(c.getPackageName(), android.Manifest.permission.POST_NOTIFICATIONS);
         String watch = "[{\"key\":\"serie d essai\",\"names\":[\"Série d’essai\"],\"people\":\"\",\"after\":3,\"known\":0}]";
         Releases.watch(c, "[]");
