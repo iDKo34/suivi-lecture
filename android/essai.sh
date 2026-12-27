@@ -19,7 +19,11 @@ mkdir -p captures
 adb logcat -d -b crash | tee captures/plantage.txt
 # Pourquoi un processus a été arrêté, par exemple « depends on provider … in dying proc ».
 adb logcat -d -b events,system -s am_kill am_proc_died am_crash ActivityManager:I | grep -E 'am_kill|am_proc_died|am_crash|Killing|died' | tee captures/arrets.txt | grep -E 'lecture|gms' | tail -20
-adb pull /sdcard/Android/data/io.github.idko34.lecture/files/. captures
+# Un par un : `adb pull` sur le dossier s'arrête au premier fichier illisible, comme le journal de la fausse Kobo.
+for f in $(adb shell 'ls /sdcard/Android/data/io.github.idko34.lecture/files/' | tr -d '\r' | grep -E '\.(png|jpg|txt)$'); do
+  adb pull "/sdcard/Android/data/io.github.idko34.lecture/files/$f" captures/
+done
+cat captures/bnf.txt # ce que les sites de la BnF ont répondu
 adb logcat -d -t 3000 '*:W' > captures/journal.txt
 grep -q '^OK' resultat.txt || exit 1
 
