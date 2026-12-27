@@ -18,8 +18,10 @@ import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 
+import org.junit.FixMethodOrder;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.junit.runners.MethodSorters;
 
 import java.io.File;
 import java.util.concurrent.CountDownLatch;
@@ -27,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /** Parcours complet : poser le widget, avancer depuis l'écran d'accueil, retrouver la page dans l'appli. */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING) // rappelDeLecture demande l'autorisation de notifier : aucun essai ne doit l'accorder avant lui
 @RunWith(AndroidJUnit4.class)
 public class WidgetTest {
     private final Instrumentation in = InstrumentationRegistry.getInstrumentation();
@@ -249,7 +252,7 @@ public class WidgetTest {
     }
 
     /** Avis datés : montré à l'heure sans l'appli, reporté par un bouton, retiré par l'autre, et la page apprend les deux. */
-    @Test public void avisDates() throws Exception {
+    @Test public void rappelsDates() throws Exception {
         java.time.ZonedDateTime soir = java.time.ZonedDateTime.parse("2027-03-10T18:30:00+01:00[Europe/Paris]");
         assertEquals("30 jours après, à l'heure d'origine", java.time.ZonedDateTime.parse("2027-04-09T10:00:00+02:00[Europe/Paris]").toInstant().toEpochMilli(),
                 Notices.later(java.time.ZonedDateTime.parse("2027-03-10T10:00:00+01:00[Europe/Paris]").toInstant().toEpochMilli(), 30, soir));
