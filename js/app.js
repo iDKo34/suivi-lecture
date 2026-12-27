@@ -2,6 +2,7 @@ import {
   STATUSES, KINDS, GENRES, label, norm, bookKey, progress, withStatus, cleanBook, seriesMap, nextInSeries, tomeItem, missingTomes, absentTomes,
   recommend, moods, discoveryQueries, widgetBooks, applyWidget, applySessions, bookTime, yearTime, duration, about, stats, goalPace, reminder, readBackup, validIsbn, uid, emptyState, isPhoto, backupPhotos, dayKey, markDay, yearRead,
   groupBooks, bySeries, pilesOf, FORMATS, copiesOf, withCopies, addCopies, sameCopies, copiesText, hasIsbn,
+  shopping, ownedText, verdict,
   lendable, inMonths, loansBy, loanNotices, applyNotices,
 } from './logic.js';
 import { PROFILES, ENOUGH, portrait, readBooks, byGenre, byAuthor, byKind, favourite, rhythm, readingCalendar, streak, pile, seriesProgress, reviewYear, undated, yearReview } from './bilan.js';
@@ -31,6 +32,7 @@ const h = (parts, ...vals) => new Html(parts.reduce((out, p, i) => out + p + (i 
 const ICONS = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', books: 'M5 4h4v16H5zM9 6h4v14H9zM14 6.5l3.6-1 3.4 14-3.6 1z', plus: 'M12 5v14M5 12h14',
   stats: 'M5 20v-7M12 20V5M19 20v-11', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', scan: 'M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M16.500 9v6',
+  bag: 'M6 8h12l1 12H5zM9 8V7a3 3 0 0 1 6 0v1', check: 'M5 12l5 5 9-11', help: 'M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18v.01',
   back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', photo: 'M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4zM15.200 13a3.200 3.200 0 1 1-6.400 0a3.200 3.200 0 1 1 6.400 0',
 };
 const icon = (n) => h`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
@@ -508,7 +510,7 @@ function library() {
       : h`<p class="empty">Aucun livre ne correspond. <a class="btn" href="#/ajouter" style="margin-top:12px">Ajouter un livre</a></p>`}`;
   }
   return h`${top}<div class="switch rays" role="group" aria-label="Ranger par">${Object.entries(RAYS).map(([k, t]) =>
-    h`<button type="button" data-act="ray" data-v="${k}" aria-pressed="${k === tab}">${t}</button>`)}</div>${loansRow()}${tab === 'serie' ? seriesTab() : tab === 'genre' ? genreTiles() : rayRows(tab)}`;
+    h`<button type="button" data-act="ray" data-v="${k}" aria-pressed="${k === tab}">${t}</button>`)}</div>${shopRow()}${loansRow()}${tab === 'serie' ? seriesTab() : tab === 'genre' ? genreTiles() : rayRows(tab)}`;
 }
 function seriesTab() {
   const list = [...state.books].sort(bySeries); const inSeries = (b) => b.series && b.volume != null;
@@ -520,7 +522,7 @@ const faces = (books, n) => { const one = pilesOf([...books].sort(bySeries)).map
 const genreTiles = () => h`<div class="genres">${raysOf('genre').map((r) => h`<a href="${rayLink('genre', r.key)}" ${GENRE_COLORS[r.name] ? h`style="background:${GENRE_COLORS[r.name]}"` : ''}>
   <b>${r.name}</b><span>${n2(r.books.length, 'livre')}</span><span class="faces" aria-hidden="true">${faces(r.books, 2).map((b) => shown(b))}</span></a>`)}</div>`;
 const rayRows = (kind) => h`<div class="top">${raysOf(kind).map((r) => { const read = readCount(r.books);
-  return h`<a class="item" href="${rayLink(kind, r.key)}">${shown(faces(r.books, 1)[0], 'row')}<div><h3>${r.name}</h3>
+  return h`<a class="item" href="${kind === 'statut' && r.key === 'acheter' ? '#/acheter' : rayLink(kind, r.key)}">${shown(faces(r.books, 1)[0], 'row')}<div><h3>${r.name}</h3>
     <p class="small soft">${n2(r.books.length, 'livre')}${kind === 'statut' ? '' : read === r.books.length ? ', tout lu' : read ? `, ${n2(read, 'lu')}` : ''}</p></div></a>`; })}</div>`;
 const rayHead = (kind, name, sub, side) => h`<button class="btn quiet" style="margin-left:-10px" data-act="ray-back" data-v="${kind}">${icon('back')}${RAYS[kind]}</button>
   <div class="head rayHead"><div><h1>${name}</h1><p class="soft">${sub}</p></div>${side}</div>`;
@@ -662,6 +664,121 @@ function alreadyHere(b, copies, isbn = '', raw = null) {
     ${news.length ? h`<button class="btn main wide" data-act="copies-add">Ajouter ${news.join(' et ')}</button>` : ''}
     <button class="btn ${news.length ? 'quiet' : 'main'} wide" data-act="copies-see">Voir la fiche sans rien changer</button>
     ${raw && h`<button class="btn quiet wide" data-act="copies-other">C’est un autre livre</button>`}</div>`);
+}
+
+// ---------- Liste de courses ----------
+/** Les livres achetés aujourd'hui restent dans la liste, cochés, pour pouvoir revenir en arrière. */
+const boughtToday = () => (prefs.bought?.day === dayKey(Date.now()) ? prefs.bought.ids : []);
+function setBought(id, yes) {
+  const ids = boughtToday().filter((x) => x !== id);
+  prefs.bought = { day: dayKey(Date.now()), ids: yes ? [...ids, id] : ids }; savePrefs();
+  setCopies(id, { ...copiesOf(get(id)), papier: yes });
+}
+/** Dans Livres : l'entrée de la liste, dès qu'il y a quelque chose à trouver. */
+function shopRow() {
+  const { left, series, lone } = shopping(state.books); if (!left) return '';
+  const names = [...series.map((s) => s.name), ...lone.map((x) => label(x.book))];
+  return h`<a class="loansRow" href="#/acheter"><span class="bag">${icon('bag')}</span><span class="grow"><b>À acheter</b><span class="small soft">${n2(left, 'livre')} : ${names.length > 3 ? `${names.slice(0, 2).join(', ')} et ${names.length - 2} autres` : and(names)}</span></span>${icon('back')}</a>`;
+}
+function shopCell({ book: b, state: is }) {
+  if (is === 'eu') return h`<span class="eu" role="img" aria-label="Tome ${b.volume}, tu l’as">${b.volume}</span>`;
+  return h`<button type="button" class="${is}" data-act="shop-buy" data-v="${b.id}" aria-pressed="${is === 'achete'}" aria-label="Tome ${b.volume}, acheté">${b.volume}</button>`;
+}
+const GAPS = 12;
+/** Les séries où il manque des tomes que l'appli ne connaît pas encore comme « à acheter ». */
+const gapsOf = () => [...seriesMap(state.books).values()].filter((s) => !s.books.some((b) => b.status === 'abandonne'))
+  .map((s) => ({ s, tomes: absentOf(s).sort((a, b) => a.volume - b.volume) })).filter((x) => x.tomes.length).sort((a, b) => a.s.key.localeCompare(b.s.key));
+function shopPage() {
+  const { left, series, lone, epub } = shopping(state.books, boughtToday()); const gaps = gapsOf(); const some = series.length + lone.length > 0;
+  const missing = gaps.reduce((n, x) => n + x.tomes.length, 0);
+  const card = (s, text, cells) => h`<section class="shopCard"><a href="${rayLink('serie', s.key)}">${cover(faces(s.books, 1)[0], 'mini')}<span><b>${s.name}</b><span class="small soft">${text}</span></span></a><div class="shopNums">${cells}</div></section>`;
+  return h`<button class="btn quiet" style="margin-left:-10px" data-act="ray-back">${icon('back')}Livres</button>
+    <h1 style="margin-top:4px">À acheter</h1><p class="soft">${left ? `${n2(left, 'livre')} à trouver` : some ? 'Tu as tout trouvé' : 'Rien dans ta liste pour l’instant'}</p>
+    ${some ? h`<p class="shopKey small"><span><i></i>Tu l’as</span><span><i class="acheter"></i>À acheter</span><span><i class="achete"></i>Acheté</span></p>` : ''}
+    ${series.map((s) => card(s, ownedText(s.books.filter((b) => !boughtToday().includes(b.id))), s.cells.map(shopCell)))}
+    ${lone.length ? h`<section><h2>Livres seuls</h2>${lone.map(({ book: b, state: is }) => h`<div class="item shopLone"><a href="#/livre/${b.id}">${cover(b, 'row')}<span><b>${label(b)}</b><span class="small soft">${b.authors.join(', ')}</span></span></a>
+      <button type="button" class="chip" data-act="shop-buy" data-v="${b.id}" aria-pressed="${is === 'achete'}">Acheté</button></div>`)}</section>` : ''}
+    ${epub.length ? h`<section><h2>En epub</h2>${epub.map((b) => h`<a class="item" href="#/livre/${b.id}">${cover(b, 'row')}<div><h3>${label(b)}</h3><p class="small soft">${b.authors.join(', ')}</p></div></a>`)}</section>` : ''}
+    ${missing ? h`<details class="shopGaps" ${ui.gaps ?? !some ? h`open` : ''}><summary>Il te manque aussi ${n2(missing, 'tome')}</summary><p class="small soft">Touche un numéro pour le mettre dans ta liste.</p>
+      ${gaps.map(({ s, tomes: all }) => card(s, all.length > GAPS ? `Les ${GAPS} premiers sur ${all.length} manquants` : ownedText(s.books), all.slice(0, GAPS).map((t) => h`<button type="button" class="manque" data-act="shop-want" data-v="${s.key}#${t.volume}" aria-label="Mettre ${s.name}, tome ${t.volume} dans ma liste">${t.volume}</button>`)))}</details>` : ''}
+    ${!some && !missing ? h`<p class="empty">Marque un livre « À acheter » sur sa fiche : il arrivera ici.</p>` : ''}
+    <div class="shopBar"><button class="btn main wide" data-act="shop-scan">${icon('scan')}Scanner un livre</button></div>`;
+}
+function shopToggle(id) {
+  setBought(id, !boughtToday().includes(id)); render(); $(`[data-act=shop-buy][data-v="${id}"]`)?.focus({ preventScroll: true });
+}
+const dropBook = (id) => { state.books = state.books.filter((x) => x.id !== id); commit(); };
+function shopWant(v) {
+  const [key, volume] = v.split('#'); const s = seriesMap(state.books).get(key); ui.gaps = true;
+  const b = addBook({ ...tomeItem(s.name, Number(volume), s.books[0], found.series[key]), copies: { papier: false }, status: 'alire' });
+  render(); toast(`${label(b)} est dans ta liste.`, () => { dropBook(b.id); render(); });
+}
+
+// Le scan en librairie : la caméra reste ouverte, la réponse s'affiche dessous.
+let shopSeen = null; // { kind, book, isbn, raw, undo }
+function shopScan() {
+  shopSeen = null;
+  openSheet(h`<div class="shopScan"><div class="video"><video playsinline muted></video></div><p class="soft small" id="scan-msg" tabindex="-1" autofocus aria-live="polite">Place le code-barres du livre dans le cadre.</p><div id="shop-answer" aria-live="polite"></div>
+    <form id="isbn" class="row" style="flex-wrap:nowrap"><input name="isbn" inputmode="numeric" placeholder="Ou tape l’ISBN" aria-label="ISBN"><button class="btn">Valider</button></form><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+  sheet.dataset.kind = 'shop'; runCamera(shopLook, { keep: true });
+}
+const paintShop = () => { const el = $('#shop-answer', sheet); if (el) { el.innerHTML = put(shopAnswer()); learnTints(); } };
+/** Un livre qui n'est sur aucune fiche. Sans numéro sûr, l'appli ne tranche pas : ce tome est peut-être déjà là. */
+function unknown(raw, isbn) {
+  // Un catalogue donne parfois la série pour seul titre : « Dreamland », sans tome.
+  const s = raw.volume == null && seriesMap(state.books).get(norm(raw.series || raw.title));
+  if (!s) return { kind: 'inconnu', book: raw, isbn, raw };
+  const book = { ...raw, series: s.name }; return { kind: 'doute', book, isbn, raw: book, series: s };
+}
+async function shopLook(raw) {
+  const isbn = isbn13(raw); const turn = shopSeen = { kind: 'attente', isbn }; paintShop();
+  const mine = state.books.find((b) => hasIsbn(b, isbn) || hasIsbn(b, isbn10(isbn)));
+  let next;
+  if (mine) next = { kind: verdict(mine), book: mine, isbn };
+  else {
+    let hit = null; let failed = false;
+    try { hit = await byIsbn(isbn); } catch { failed = true; }
+    if (shopSeen !== turn) return; // un autre livre a été scanné entre-temps
+    const book = hit && cleanBook({ ...tidyName(sameName(hit)), copies: { papier: true } }); const twin = book && duplicate(book);
+    next = !book ? { kind: failed ? 'panne' : 'absent', isbn } : twin ? { kind: verdict(twin), book: twin, isbn, raw: book } : unknown(book, isbn);
+  }
+  shopSeen = next; paintShop();
+}
+function shopAnswer() {
+  if (!shopSeen) return '';
+  const { kind, book: b, raw, undo } = shopSeen; const mine = b && get(b.id); const s = b?.series && b.volume != null && seriesMap(state.books).get(norm(b.series));
+  if (kind === 'attente') return h`<p class="answer" role="status">Je cherche ce livre…</p>`;
+  const [css, sign, title, text] = {
+    deja: ['non', 'close', 'Tu l’as déjà', b?.loan ? `Il est chez ${b.loan.to}.` : `En papier${b && copiesOf(b).epub ? ' et en epub' : ''}, ${STATUSES[b?.status]?.toLowerCase()}.`],
+    epub: ['neuf', 'books', copiesOf(b).epub ? 'Tu l’as en epub' : 'Pas en papier', 'Tu ne l’as pas en papier.'],
+    liste: ['oui', 'check', 'Il te le faut', 'Il est dans ta liste.'],
+    inconnu: ['neuf', 'plus', 'Tu ne l’as pas', 'Il n’est pas dans ta liste.'],
+    doute: ['doute', 'help', 'Quel tome ?', 'Les catalogues ne donnent pas son numéro. Regarde la couverture.'],
+    absent: ['doute', 'help', 'Je ne le connais pas', 'Ce code n’est ni sur tes fiches, ni dans les catalogues.'],
+    panne: ['doute', 'help', 'Je ne peux pas vérifier', 'Ce code n’est pas sur tes fiches, et les catalogues ne répondent pas.'],
+    achete: ['oui', 'check', 'Acheté', 'C’est noté sur ta fiche.'], ajoute: ['neuf', 'check', 'Dans ta liste', 'Tu le retrouveras ici.'],
+  }[kind];
+  const go1 = (act, name, main) => h`<button type="button" class="btn ${main ? 'main' : ''} wide" data-act="shop-${act[0]}" data-v="${act[1] ?? ''}">${name}</button>`;
+  const near = kind === 'doute' ? shopSeen.series : s;
+  return h`<div class="answer ${css}" role="status"><span>${icon(sign)}</span><div><h2>${title}</h2><p>${text}</p></div></div>
+    ${b && h`<div class="pick">${cover(b, 'thumb2')}<div class="grow"><b>${label(b)}</b><p class="small soft">${near ? `${ownedText(near.books)}.` : b.authors.join(', ')}</p></div></div>`}
+    ${raw?.check === 'livre' ? h`<p class="small soft">Aucun catalogue ne confirme ce code-barres : vérifie que c’est le bon titre.</p>` : ''}
+    <div class="stack">${['liste', 'inconnu'].includes(kind) ? go1(['take', 1], 'Je l’achète', true) : ''}${kind === 'epub' ? go1(['take', 1], 'Je l’achète en papier', true) : ''}
+      ${['inconnu', 'epub'].includes(kind) ? go1(['take', 0], 'Mettre dans ma liste') : ''}
+      ${['doute', 'absent', 'panne'].includes(kind) ? go1(['form'], kind === 'doute' ? 'L’ajouter avec son numéro' : 'Remplir sa fiche à la main') : ''}
+      ${undo ? go1(['undo'], 'Annuler') : ''}${mine && raw && !undo ? go1(['other'], 'C’est un autre livre') : ''}
+      ${mine ? h`<a class="btn quiet wide" href="#/livre/${mine.id}">Voir la fiche</a>` : ''}</div>`;
+}
+/** `v` : 1 pour un livre acheté, 0 pour l'ajouter à la liste. */
+function shopTake(v) {
+  const yes = v === '1'; const { book, isbn, raw } = shopSeen; const old = get(book.id); let b;
+  if (old) { setCopies(old.id, copiesOf(old), isbn); if (yes) setBought(old.id, true); else setCopies(old.id, { ...copiesOf(old), papier: false }); b = get(old.id); }
+  else { b = addBook({ ...raw, copies: { papier: yes }, status: 'alire' }); if (yes) setBought(b.id, true); }
+  shopSeen = { kind: yes ? 'achete' : 'ajoute', book: b, isbn, undo: () => {
+    if (old) { const i = state.books.findIndex((x) => x.id === old.id); if (i >= 0) state.books[i] = old; commit(); } else dropBook(b.id);
+    if (prefs.bought) { prefs.bought.ids = boughtToday().filter((x) => x !== b.id); savePrefs(); }
+  } };
+  paintShop();
 }
 
 // ---------- Fiche : formulaire ----------
@@ -1262,14 +1379,17 @@ function afterFinish(id) {
   sheet.scrollTop = 0; dressPicks();
 }
 
-async function scanSheet() {
+function scanSheet() {
   openSheet(h`<div class="stack"><h2>Scanner le code-barres</h2><div class="video"><video playsinline muted></video></div><p class="soft small" id="scan-msg" aria-live="polite">Place le code-barres du dos du livre dans le cadre.</p>
     <form id="isbn" class="row" style="flex-wrap:nowrap"><input name="isbn" inputmode="numeric" placeholder="Ou tape l’ISBN" aria-label="ISBN"><button class="btn">Valider</button></form><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
-  sheet.dataset.kind = 'scan';
+  sheet.dataset.kind = 'scan'; runCamera(foundIsbn);
+}
+/** Lit les codes-barres dans la vidéo du panneau ; `keep` : la caméra reste ouverte après un livre. */
+async function runCamera(onBook, { keep = false } = {}) {
   const video = $('video', sheet);
   try {
-    const stop = await startScan(video, (isbn) => { stopScan = null; navigator.vibrate?.(60); foundIsbn(isbn); },
-      () => { const msg = $('#scan-msg'); if (msg) msg.textContent = 'Ce code-barres n’est pas un ISBN. Vise celui qui commence par 978 ou 979.'; });
+    const stop = await startScan(video, (isbn) => { if (!keep) stopScan = null; navigator.vibrate?.(60); const msg = $('#scan-msg'); if (keep && msg) msg.textContent = 'Passe au livre suivant quand tu veux.'; onBook(isbn); },
+      () => { const msg = $('#scan-msg'); if (msg) msg.textContent = 'Ce code-barres n’est pas un ISBN. Vise celui qui commence par 978 ou 979.'; }, { keep });
     if (sheet.open && video.isConnected) stopScan = stop; else stop();
   } catch (e) {
     const msg = $('#scan-msg'); if (!msg) return;
@@ -1556,6 +1676,8 @@ const ACTIONS = {
   'wall-share': () => sendWall(true), 'wall-save': () => sendWall(false), 'app-update': () => native.openUrl(APK),
   'update-check': checkUpdate, 'update-install': installUpdate,
   month: (v) => { ui.month = ui.month === Number(v) ? null : Number(v); render(); },
+  'shop-buy': shopToggle, 'shop-want': shopWant, 'shop-scan': shopScan, 'shop-take': shopTake, 'shop-other': () => { shopSeen = unknown(shopSeen.raw, shopSeen.isbn); paintShop(); },
+  'shop-form': () => { const { raw, isbn } = shopSeen; closeSheet(); openForm({ ...(raw || { title: '', isbn }), copies: { papier: true } }); }, 'shop-undo': () => { shopSeen.undo(); shopSeen = null; paintShop(); },
   lend: lendSheet, returned,
   'lend-to': (v, el) => { $('#lend').to.value = v; press(el); },
   'lend-remind': (v, el) => { $('#lend').dataset.remind = v; press(el); $('#lend-date').hidden = v !== 'date'; },
@@ -1619,7 +1741,7 @@ const FORMS = {
   covers: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); findCoversFor(coverTarget(), q); } },
   right: (el) => { const q = el.q.value.trim(); if (q) { el.q.blur(); findRight(q); } },
   lend: submitLend, book: submitForm, progress: submitProgress,
-  isbn: (el) => { const isbn = validIsbn(el.isbn.value); if (!isbn) { $('#scan-msg').textContent = 'Cet ISBN n’est pas valide. Vérifie les chiffres sous le code-barres.'; return; } stopScan?.(); stopScan = null; foundIsbn(isbn); },
+  isbn: (el) => { const isbn = validIsbn(el.isbn.value); if (!isbn) { $('#scan-msg').textContent = 'Cet ISBN n’est pas valide. Vérifie les chiffres sous le code-barres.'; return; } if (sheet.dataset.kind === 'shop') { el.reset(); el.isbn.blur(); shopLook(isbn); return; } stopScan?.(); stopScan = null; foundIsbn(isbn); },
   goal: (el) => {
     const n = Number(el.goal.value);
     if (el.goal.value.trim() && !(Number.isInteger(n) && n >= 0 && n <= 1000)) { toast('Entre un nombre de livres.'); return; }
@@ -1716,16 +1838,16 @@ function render() {
   if (name === 'fiche' && !ui.draft) { if (id && get(id)) ui.draft = { ...get(id) }; else { location.replace('#/ajouter'); return; } }
   const shown = name === 'livre' && get(id);
   const news = shown?.series && shown.volume != null && loadSeries(shown);
-  const pages = { '': home, livres: library, ajouter: add, prets: loansPage, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id), bilan: () => story(Number(id)) };
+  const pages = { '': home, livres: library, ajouter: add, prets: loansPage, acheter: shopPage, stats: statsPage, reglages: settings, fiche: form, livre: () => book(id), bilan: () => story(Number(id)) };
   view.innerHTML = (pages[name] || home)();
-  const tab = { livre: 'livres', prets: 'livres', fiche: 'ajouter' }[name] ?? name;
+  const tab = { livre: 'livres', prets: 'livres', acheter: 'livres', fiche: 'ajouter' }[name] ?? name;
   $('#tabs').innerHTML = put(TABS.map(([p, i, t]) => h`<a href="#/${p}" ${tab === p ? h`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`));
   $('#tabs').hidden = name === 'bilan'; if (name !== 'bilan') tale = null;
   dressPage(name, id);
   if (last !== location.hash) { last = location.hash; scrollTo(0, 0); }
   if (shown) showSynopsis(shown);
   if (name === '') { refreshFound(); dressPicks(); }
-  if (['', 'livres', 'livre'].includes(name)) tidySeries();
+  if (['', 'livres', 'livre', 'acheter'].includes(name)) tidySeries();
   if (shown?.series && shown.volume != null) {
     // Seul le bloc de la série est repeint : un avis en cours de saisie est gardé.
     Promise.resolve(news).then((news) => { const el = $('#serie'); if (news && el && route().id === id && get(id)) { el.innerHTML = put(seriesBlock(get(id))); learnTints(); } });
