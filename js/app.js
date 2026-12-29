@@ -1708,7 +1708,7 @@ function sendSheet(s = { url: '', books: [], error: '', refused: 0 }) {
   }
   const at = sheet.scrollTop;
   openSheet(h`<div class="stack"><h2>${sent === s.books.length ? 'C’est envoyé' : 'Sur la Kobo'}</h2>${wrong.map((t) => h`<p role="alert">${t}</p>`)}
-    <ol class="steps"><li>Touche <b>Plus</b>, puis <b>Fonctions bêta</b> et <b>Navigateur Web</b>.</li><li>Tape cette adresse :</li></ol>
+    <ol class="steps"><li>Touche <b>Plus</b>, puis <b>Fonctionnalités bêta</b>, et démarre le navigateur web.</li><li>Tape cette adresse :</li></ol>
     <p class="sendUrl num">${s.url.replace('http://', '')}</p>
     <p class="small soft" role="status">${sent ? `${n2(sent, 'livre parti', 'livres partis')} vers la Kobo. Reviens à son accueil pour ${sent > 1 ? 'les' : 'le'} retrouver.` : s.seen ? 'La page est ouverte. Touche un livre sur la Kobo pour le télécharger.' : 'En attente de la Kobo…'}</p>
     <div>${s.books.map((b) => h`<div class="sendRow"><span>${b.name.replace(/(\.kepub)?\.epub$|\.kepub$/i, '')}</span><span class="small ${b.sent ? '' : 'soft'}">${b.sent ? 'Envoyé' : 'Prêt'}</span></div>`)}</div>
