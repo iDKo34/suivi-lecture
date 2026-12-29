@@ -1,7 +1,7 @@
 // La version en ligne. À chaque mise en ligne : augmenter SITE ici et dans sw.js (un test compare les deux) et changer DATE ; APK seulement avec un nouvel APK.
-export const SITE = 30;
-export const DATE = '2026-12-27';
-export const APK = '1.8';
+export const SITE = 31;
+export const DATE = '2026-12-29';
+export const APK = '1.9';
 
 /** Vrai si la version `a` (« 1.10 ») est plus récente que `b` (« 1.9 »). */
 export function newer(a, b) {

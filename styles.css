@@ -182,6 +182,8 @@ details summary { cursor: pointer; min-height: 44px; display: flex; align-items:
 
 /* Import de la Kobo */
 ol.steps { margin: 0; padding-left: 22px; } ol.steps li { padding: 4px 0; }
+.sendUrl { font-size: 1.55rem; font-weight: 700; text-align: center; padding: 16px 8px; border-radius: 16px; background: var(--raised); overflow-wrap: anywhere; user-select: all; }
+.sendRow { display: flex; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); } .sendRow span:first-child { min-width: 0; overflow-wrap: anywhere; } .sendRow span:last-child { flex: none; }
 .koboRow { padding: 12px 0; border-top: 1px solid var(--line); }
 .koboRow label { display: flex; gap: 14px; align-items: center; min-height: 48px; } .koboRow label > span { flex: 1; min-width: 0; } .koboRow label span span { display: block; margin-top: 2px; }
 .koboRow input { flex: none; width: 24px; height: 24px; min-height: 0; accent-color: var(--accent); }

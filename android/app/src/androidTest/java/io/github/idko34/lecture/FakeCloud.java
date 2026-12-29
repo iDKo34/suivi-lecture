@@ -26,7 +26,19 @@ public class FakeCloud extends DocumentsProvider {
                 .add(Document.COLUMN_SIZE, file(id).length()).add(Document.COLUMN_LAST_MODIFIED, file(id).lastModified());
     }
 
-    @Override public boolean onCreate() { return true; }
+    /** Un livre à envoyer à la Kobo : l'en-tête d'un vrai epub, puis de quoi remplir. */
+    static final String BOOK = "L’Épée d’essai.epub";
+    static byte[] book() {
+        byte[] b = new byte[300000];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) (i * 31);
+        byte[] top = "PK\3\4..........................mimetypeapplication/epub+zip".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        System.arraycopy(top, 0, b, 0, top.length);
+        return b;
+    }
+    @Override public boolean onCreate() {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(file(BOOK))) { out.write(book()); } catch (IOException e) { return false; }
+        return true;
+    }
     @Override public Cursor queryRoots(String[] p) {
         MatrixCursor c = new MatrixCursor(p == null ? ROOT : p);
         c.newRow().add(Root.COLUMN_ROOT_ID, "nuage").add(Root.COLUMN_DOCUMENT_ID, "racine").add(Root.COLUMN_TITLE, "Nuage")
@@ -42,7 +54,7 @@ public class FakeCloud extends DocumentsProvider {
     @Override public Cursor queryChildDocuments(String id, String[] p, String sort) {
         MatrixCursor c = new MatrixCursor(p == null ? DOC : p);
         String[] names = file(id).list();
-        if (names != null) for (String n : names) if (n.endsWith(".json")) add(c, n);
+        if (names != null) for (String n : names) if (n.endsWith(".json") || n.endsWith(".epub")) add(c, n);
         return c;
     }
     @Override public String createDocument(String parent, String type, String name) throws FileNotFoundException {

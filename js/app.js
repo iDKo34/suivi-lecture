@@ -1356,7 +1356,9 @@ function settings() {
     <section><h2>Rappel de lecture</h2>${reminderBlock()}</section>
     ${native.watches && h`<section><h2>Nouveaux tomes</h2>${newsSettings()}</section>`}
     ${native.isNative && h`<section><h2>Widget</h2><p class="soft small">Il montre le livre en cours sur l’écran d’accueil et permet d’avancer sans ouvrir l’appli.${native.timesReading && ' « Lire » lance le minuteur, qui calcule ta vitesse de lecture.'}</p><button class="btn top" data-act="pin-widget">Poser le widget</button></section>`}
-    <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button></section>
+    <section><h2>Kobo</h2><p class="soft small">Reprend la progression de ta liseuse. Rien n’est modifié dessus.</p><button class="btn top" data-act="kobo">Importer ma Kobo</button>
+      ${native.isNative && h`<p class="soft small" style="margin-top:20px">Envoie tes epub du téléphone à la liseuse par le wifi, sans câble.</p>${native.sendsBooks ? h`<button class="btn top" data-act="send">Envoyer un epub</button>`
+        : h`<p class="soft small top">Il faut d’abord la nouvelle version de l’appli. Tes livres restent en place.</p><button class="btn top" data-act="app-update">Télécharger la mise à jour</button>`}`}</section>
     ${state.books.length ? h`<section><h2>Vérifier mes livres</h2><p class="soft small">Compare tes fiches aux catalogues : titres, séries, auteurs, pages et couvertures. Tu choisis ensuite quoi corriger.</p><button class="btn top" data-act="verify">Vérifier mes livres</button></section>` : ''}
     <section><h2>Sauvegarde</h2>${backupBlock()}</section>
     ${Object.keys(state.dismissed).length ? h`<section><h2>Conseils écartés</h2><p class="soft small">Un livre écarté revient au bout de 30 jours.</p><button class="btn top" data-act="undismiss">Tout proposer à nouveau</button></section>` : ''}
@@ -1368,7 +1370,7 @@ function settings() {
 let stopScan = null;
 function openSheet(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); }
 const closeSheet = () => sheet.close();
-sheet.addEventListener('close', () => { stopScan?.(); stopScan = null; sheet.innerHTML = ''; sheet.dataset.kind = ''; render(); });
+sheet.addEventListener('close', () => { stopScan?.(); stopScan = null; if (sheet.dataset.kind === 'send') native.stopSend(); sheet.innerHTML = ''; sheet.dataset.kind = ''; render(); });
 sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
 
 function progressSheet(id) {
@@ -1687,6 +1689,42 @@ async function dressAdded(books) {
   }
 }
 
+// ---------- Envoi d'epub à la Kobo ----------
+const SEND_ERRORS = {
+  wifi: 'Le téléphone n’est pas en wifi. Connecte-le au même wifi que la Kobo.',
+  copie: 'Un livre n’a pas pu être lu. S’il est en ligne, télécharge-le d’abord sur le téléphone. Vérifie aussi qu’il reste de la place.',
+  page: 'L’envoi n’a pas pu démarrer. Ferme ce panneau, puis réessaie.',
+};
+/** `s` : l'état donné par l'appli Android, voir `state` dans Sender.java. */
+function sendSheet(s = { url: '', books: [], error: '', refused: 0 }) {
+  sheet.dataset.kind = 'send';
+  const sent = s.books.filter((b) => b.sent).length;
+  const wrong = [SEND_ERRORS[s.error], s.refused && `${n2(s.refused, 'fichier n’est pas un epub', 'fichiers ne sont pas des epub')}.`].filter(Boolean);
+  if (!s.books.length || !s.url) {
+    openSheet(h`<div class="stack"><h2>Envoyer un epub</h2>${wrong.map((t) => h`<p role="alert">${t}</p>`)}
+      <ol class="steps"><li>Mets le téléphone et la Kobo sur le même wifi.</li><li>Choisis un ou plusieurs epub sur le téléphone.</li><li>L’appli affiche une adresse à ouvrir sur la Kobo.</li></ol>
+      <button class="btn main wide" data-act="send-choose">Choisir les epub</button><button class="btn quiet wide" data-act="close">Fermer</button></div>`);
+    return;
+  }
+  const at = sheet.scrollTop;
+  openSheet(h`<div class="stack"><h2>${sent === s.books.length ? 'C’est envoyé' : 'Sur la Kobo'}</h2>${wrong.map((t) => h`<p role="alert">${t}</p>`)}
+    <ol class="steps"><li>Touche <b>Plus</b>, puis <b>Fonctions bêta</b> et <b>Navigateur Web</b>.</li><li>Tape cette adresse :</li></ol>
+    <p class="sendUrl num">${s.url.replace('http://', '')}</p>
+    <p class="small soft" role="status">${sent ? `${n2(sent, 'livre parti', 'livres partis')} vers la Kobo. Reviens à son accueil pour ${sent > 1 ? 'les' : 'le'} retrouver.` : s.seen ? 'La page est ouverte. Touche un livre sur la Kobo pour le télécharger.' : 'En attente de la Kobo…'}</p>
+    <div>${s.books.map((b) => h`<div class="sendRow"><span>${b.name.replace(/(\.kepub)?\.epub$|\.kepub$/i, '')}</span><span class="small ${b.sent ? '' : 'soft'}">${b.sent ? 'Envoyé' : 'Prêt'}</span></div>`)}</div>
+    <p class="small soft">Garde ce panneau ouvert pendant l’envoi. Tant qu’il l’est, les appareils de ton wifi peuvent aussi télécharger ces livres.</p>
+    <details><summary>La page ne s’ouvre pas ?</summary><p class="small soft">Vérifie que les deux appareils sont sur le même wifi, pas un wifi invité, et coupe le VPN du téléphone s’il y en a un. Tape l’adresse en entier, avec http:// devant si besoin : ${s.url}</p></details>
+    <button class="btn ${sent === s.books.length ? 'main' : ''} wide" data-act="close">Terminer</button><button class="btn quiet wide" data-act="send-choose">Ajouter d’autres epub</button></div>`);
+  sheet.scrollTop = at;
+}
+function sendChoose() {
+  const btn = $('[data-act=send-choose]', sheet); btn.disabled = true; btn.textContent = 'Préparation…';
+  native.openSend();
+}
+window.lectureSend = (s) => {
+  if (sheet.open && sheet.dataset.kind === 'send') sendSheet(s); else if (s.books.length) native.stopSend(); // panneau fermé pendant la copie
+};
+
 // ---------- Actions ----------
 const press = (el) => { [...el.parentElement.children].forEach((c) => c.setAttribute('aria-pressed', c === el)); };
 const paintStars = (el, n) => { const box = el.closest('.stars').parentElement; const old = el.closest('.stars'); old.outerHTML = starPicker(n); $(`[data-v="${n || 1}"]`, box.querySelector('.stars'))?.focus(); };
@@ -1726,6 +1764,7 @@ const ACTIONS = {
   'lend-to': (v, el) => { $('#lend').to.value = v; press(el); },
   'lend-remind': (v, el) => { $('#lend').dataset.remind = v; press(el); $('#lend-date').hidden = v !== 'date'; },
   progress: progressSheet, finish, series: seriesSheet,
+  send: () => sendSheet(), 'send-choose': sendChoose,
   kobo: koboStart, 'kobo-read': () => koboRead(), 'kobo-choose': () => koboRead(true), 'kobo-file': koboFile, 'kobo-apply': koboApply,
   cover: coverSheet, 'cover-find': coverFind, 'cover-pick': (v) => setCover(choices[v].cover), 'cover-camera': coverCamera, 'cover-file': coverFile, 'cover-none': () => setCover(''),
   'cover-snap': () => { const pic = snapshot($('video', sheet)); endCamera(); adjustCover(pic); },

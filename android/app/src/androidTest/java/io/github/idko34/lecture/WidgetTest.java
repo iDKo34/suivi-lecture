@@ -218,6 +218,44 @@ public class WidgetTest {
         in.runOnMainSync(b::finish);
     }
 
+    /** Ce que la Kobo reçoit pour cette adresse : l'en-tête et le contenu. Une prise directe, car l'appli n'a pas le droit de visiter une adresse en http. */
+    private byte[] visit(String url, String path) throws Exception {
+        Uri u = Uri.parse(url);
+        try (java.net.Socket s = new java.net.Socket(u.getHost(), u.getPort())) {
+            s.getOutputStream().write(("GET " + path + " HTTP/1.1\r\nHost: " + u.getHost() + "\r\n\r\n").getBytes("US-ASCII"));
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] part = new byte[4096];
+            for (int n; (n = s.getInputStream().read(part)) > 0; ) out.write(part, 0, n);
+            return out.toByteArray();
+        }
+    }
+    /** Un epub choisi sur le téléphone, puis téléchargé par le wifi comme le ferait la Kobo. */
+    @Test public void envoyerUnEpub() throws Exception {
+        MainActivity a = (MainActivity) in.startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until(a, "!!document.querySelector('h1') && !!window.LectureNative");
+        js(a, "window.envoi = null; window.lectureSend = (s) => { envoi = s; }; LectureNative.openSend(); 0");
+        Thread.sleep(4000);
+        find(By.desc(Pattern.compile("(?i)show roots")), "menu du sélecteur").click();
+        Thread.sleep(1500);
+        find(By.text("Nuage"), "Nuage").click();
+        find(By.text(FakeCloud.BOOK), "le livre").click();
+        until(a, "!!envoi?.url");
+        shot("20-envoi");
+        assertEquals("\"L’Épée d’essai.epub, false, false\"", js(a, "[envoi.books[0].name, envoi.books[0].sent, envoi.seen].join(', ')"));
+        String url = js(a, "envoi.url").replace("\"", "");
+        String page = new String(visit(url, "/"), "UTF-8");
+        assertTrue(page, page.contains("href=\"/1/L_Epee_d_essai.epub\"") && page.contains("L’Épée d’essai</a>"));
+        until(a, "envoi.seen");
+        byte[] got = visit(url, "/1/L_Epee_d_essai.epub"), book = FakeCloud.book();
+        assertTrue("le livre arrive entier", java.util.Arrays.equals(book, java.util.Arrays.copyOfRange(got, got.length - book.length, got.length)));
+        until(a, "envoi.books[0].sent");
+        js(a, "LectureNative.stopSend(); 0");
+        in.waitForIdleSync();
+        try { visit(url, "/"); throw new AssertionError("la page répond encore"); } catch (java.net.ConnectException attendu) { }
+        assertEquals("les copies sont effacées", 0, new File(c.getCacheDir(), "envoi").list().length);
+        in.runOnMainSync(a::finish);
+    }
+
     @Test public void prochainRappel() {
         java.time.ZonedDateTime samedi = java.time.ZonedDateTime.parse("2026-12-26T21:00:00+01:00[Europe/Paris]");
         assertEquals("déjà passé : le lendemain", samedi.plusDays(1), Reminder.next(samedi, "21:00", "[0,1,2,3,4,5,6]"));

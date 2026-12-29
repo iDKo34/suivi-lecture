@@ -16,6 +16,7 @@ import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -31,6 +32,7 @@ import android.widget.Toast;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -39,7 +41,8 @@ import org.json.JSONObject;
 /** Affiche l'appli web en plein écran et lui donne accès au widget, aux fichiers et à la caméra. */
 public class MainActivity extends Activity {
     static final Uri HOME = Uri.parse("https://idko34.github.io/suivi-lecture/");
-    private static final int FILE = 1, SAVE = 2, CAMERA = 3, KOBO = 4, NOTIFY = 5, BACKUP = 6;
+    private static final int FILE = 1, SAVE = 2, CAMERA = 3, KOBO = 4, NOTIFY = 5, BACKUP = 6, SEND = 7;
+    private static final long SEND_LIMIT = 20 * 60 * 1000; // un envoi oublié s'arrête tout seul
 
     private FrameLayout root;
     WebView web; // lu par le test
@@ -49,6 +52,8 @@ public class MainActivity extends Activity {
     private PermissionRequest asking;
     private byte[] toSave;
     private String koboColumns, koboWhere;
+    private Sender sender;
+    private final Runnable endSend = () -> { stopSend(); answerSend(); };
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle state) {
@@ -74,6 +79,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "LectureNative");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
+        sender = new Sender(this, () -> runOnUiThread(this::answerSend));
         Reminder.plan(this); // un arrêt forcé de l'appli efface les alarmes
         Notices.plan(this);
         if (state == null || web.restoreState(state) == null) web.loadUrl(target(getIntent()));
@@ -94,9 +100,10 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         web.evaluateJavascript("window.lectureResume && lectureResume()", null);
+        if (sender.active()) { sender.refresh(); answerSend(); } // le wifi a pu changer
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
-    @Override protected void onDestroy() { root.removeAllViews(); web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { stopSend(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
 
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
@@ -191,7 +198,27 @@ public class MainActivity extends Activity {
         new Thread(() -> { Backup.send(this); runOnUiThread(() -> answerBackup("")); }).start();
     }
 
+    /** Donne à la page l'état de l'envoi. Tant qu'il dure, l'écran reste allumé : appli en veille, la Kobo n'aurait plus de réponse. */
+    private void answerSend() {
+        if (isDestroyed()) return;
+        root.removeCallbacks(endSend);
+        if (sender.active()) {
+            root.postDelayed(endSend, SEND_LIMIT);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        web.evaluateJavascript("window.lectureSend && lectureSend(" + sender.state() + ")", null);
+    }
+    private void stopSend() {
+        root.removeCallbacks(endSend);
+        sender.stop();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == SEND) {
+            List<Uri> books = result == RESULT_OK ? Sender.chosen(data) : List.of();
+            if (books.isEmpty()) answerSend(); else new Thread(() -> sender.add(books)).start();
+        }
         Uri u = result == RESULT_OK && data != null ? data.getData() : null;
         if (code == BACKUP && u != null) {
             String refused = Backup.choose(this, u);
@@ -242,6 +269,14 @@ public class MainActivity extends Activity {
                 catch (ActivityNotFoundException e) { say("Ce téléphone ne permet pas de choisir un dossier."); answerKobo(new JSONObject()); }
             });
         }
+        /** Choisit des epub à prêter à la Kobo sur le wifi. L'état arrive dans lectureSend(), à chaque changement. */
+        @JavascriptInterface public void openSend() {
+            runOnUiThread(() -> {
+                try { startActivityForResult(Sender.chooser(), SEND); }
+                catch (ActivityNotFoundException e) { say("Ce téléphone ne permet pas de choisir un fichier."); answerSend(); }
+            });
+        }
+        @JavascriptInterface public void stopSend() { runOnUiThread(MainActivity.this::stopSend); }
         @JavascriptInterface public void openUrl(String url) { runOnUiThread(() -> browse(Uri.parse(url))); }
         @JavascriptInterface public void saveFile(String name, String text, String type) {
             runOnUiThread(() -> {
