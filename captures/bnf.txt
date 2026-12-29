@@ -1,0 +1,1 @@
+{"at":1798583511518,"error":false,"found":{"blue lock":[{"volume":35,"date":"","when":0},{"volume":36,"date":"2026-12-02","when":0}],"one piece":[{"volume":114,"date":"2026-12-02","when":0}]}}

@@ -1,0 +1,28 @@
+12-29 22:26:09.616   517   890 I ActivityManager: Process WebViewLoader-x86_64 (pid 955) has died: psvc PER 
+12-29 22:26:09.616   517   890 I am_proc_died: [0,955,WebViewLoader-x86_64,-700,0]
+12-29 22:26:29.275   517   569 I ActivityManager: Killing 3681:com.android.intentresolver/u0a92 (adj 0): change com.android.intentresolver
+12-29 22:26:29.275   517   569 I am_kill : [0,3681,com.android.intentresolver,0,change com.android.intentresolver]
+12-29 22:26:30.261   517   569 I ActivityManager: Killing 3725:com.android.nfc/1027 (adj 905): change com.android.nfc
+12-29 22:26:30.261   517   569 I am_kill : [0,3725,com.android.nfc,905,change com.android.nfc]
+12-29 22:26:31.089   517   569 I ActivityManager: Killing 2708:com.google.android.gm/u0a141 (adj 0): change com.google.android.gm
+12-29 22:26:31.090   517   569 I am_kill : [0,2708,com.google.android.gm,0,change com.google.android.gm]
+12-29 22:26:35.455   517   569 I ActivityManager: Killing 4136:com.google.android.settings.intelligence/u0a118 (adj 0): change com.google.android.settings.intelligence
+12-29 22:26:35.455   517   569 I am_kill : [0,4136,com.google.android.settings.intelligence,0,change com.google.android.settings.intelligence]
+12-29 22:26:35.746   517   569 I ActivityManager: Killing 4179:com.google.android.settings.intelligence/u0a118 (adj -10000): change com.google.android.settings.intelligence
+12-29 22:26:35.746   517   569 I am_kill : [0,4179,com.google.android.settings.intelligence,-10000,change com.google.android.settings.intelligence]
+12-29 22:26:52.243   517   569 I ActivityManager: Killing 4186:com.google.android.settings.intelligence/u0a118 (adj 0): change com.google.android.settings.intelligence
+12-29 22:26:52.243   517   569 I am_kill : [0,4186,com.google.android.settings.intelligence,0,change com.google.android.settings.intelligence]
+12-29 22:27:09.463   517   888 I ActivityManager: Process com.google.android.gms (pid 1464) has died: fg  BTOP
+12-29 22:27:09.470   517   888 I am_proc_died: [0,1464,com.google.android.gms,0,3]
+12-29 22:27:09.514   517  1765 I ActivityManager: Process com.google.android.gms.persistent (pid 1417) has died: fg  BTOP
+12-29 22:27:09.514   517  1765 I am_proc_died: [0,1417,com.google.android.gms.persistent,0,3]
+12-29 22:27:11.112   517  1081 I ActivityManager: Process com.google.android.gms.ui (pid 4321) has died: fg  SVC 
+12-29 22:27:11.112   517  1081 I am_proc_died: [0,4321,com.google.android.gms.ui,0,10]
+12-29 22:30:18.898   517   587 I ActivityManager: Killing 5962:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0a192i0 (adj 0): isolated not needed
+12-29 22:30:18.898   517   587 I am_kill : [0,5962,com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0,0,isolated not needed]
+12-29 22:30:18.912   517  1776 I am_proc_died: [0,5962,com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0,0,10]
+12-29 22:32:46.662   517   532 I ActivityManager: Killing 5911:io.github.idko34.lecture/u0a192 (adj 0): stop io.github.idko34.lecture due to finished inst
+12-29 22:32:46.662   517   532 I am_kill : [0,5911,io.github.idko34.lecture,0,stop io.github.idko34.lecture due to finished inst]
+12-29 22:32:46.662   517   532 I ActivityManager: Killing 6840:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:1/u0a192i1 (adj 0): isolated not needed
+12-29 22:32:46.664   517   532 I am_kill : [0,6840,com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:1,0,isolated not needed]
+12-29 22:32:46.745   517  2578 I am_proc_died: [0,6840,com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:1,0,10]

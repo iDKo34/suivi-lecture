@@ -1,0 +1,25 @@
+    RTC_WAKEUP #34: Alarm{613e7df type 0 origWhen 1798664400000 whenElapsed 81256906 io.github.idko34.lecture}
+      tag=*walarm*:io.github.idko34.lecture.RAPPEL
+      type=RTC_WAKEUP origWhen=2026-12-30 21:00:00.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x5
+      policyWhenElapsed: requester=+22h27m1s601ms app_standby=-8s865ms device_idle=-- battery_saver=-8s865ms tare=-8s865ms
+--
+          type=RTC_WAKEUP tag=*walarm*:io.github.idko34.lecture.AVIS 
+          policyWhenElapsed: requester=+10h27m1s601ms app_standby=-1m27s825ms device_idle=-- battery_saver=-1m27s825ms tare=-1m27s825ms
+      #2: Reason=alarm_cancelled elapsed=-3m13s107ms rtc=2026-12-29 22:29:45.292
+        Snapshot:
+          type=RTC_WAKEUP tag=*walarm*:io.github.idko34.lecture.AVIS 
+          policyWhenElapsed: requester=+29d23h56m41s372ms app_standby=-3m13s725ms device_idle=-- battery_saver=-3m13s725ms tare=-3m13s725ms
+  
+  Top Alarms:
+    RTC_WAKEUP #30: Alarm{77b4bb7 type 0 origWhen 1798664400000 whenElapsed 80817501 io.github.idko34.lecture}
+      tag=*walarm*:io.github.idko34.lecture.RAPPEL
+      type=RTC_WAKEUP origWhen=2026-12-30 21:00:00.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x5
+      policyWhenElapsed: requester=+22h26m16s367ms app_standby=-2s997ms device_idle=-- battery_saver=-2s996ms tare=-2s997ms
+    RTC_WAKEUP #30: Alarm{77b4bb7 type 0 origWhen 1798664400000 whenElapsed 80817501 io.github.idko34.lecture}
+      tag=*walarm*:io.github.idko34.lecture.RAPPEL
+      type=RTC_WAKEUP origWhen=2026-12-30 21:00:00.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x5
+      policyWhenElapsed: requester=+22h26m16s295ms app_standby=-3s69ms device_idle=-- battery_saver=-3s68ms tare=-3s69ms
+    RTC_WAKEUP #44: Alarm{ce64797 type 0 origWhen 1798750800000 whenElapsed 86465676 io.github.idko34.lecture}
+      tag=*walarm*:io.github.idko34.lecture.RAPPEL
+      type=RTC_WAKEUP origWhen=2026-12-31 21:00:00.000 window=0 exactAllowReason=policy_permission repeatInterval=0 count=0 flags=0x5
+      policyWhenElapsed: requester=+23h59m54s216ms app_standby=-5s764ms device_idle=-- battery_saver=-5s764ms tare=-5s764ms
