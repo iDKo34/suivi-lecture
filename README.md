@@ -51,4 +51,6 @@ Depuis la version 1.7, elle sauvegarde toute seule (`Backup.java`) : un fichier 
 
 Depuis la version 1.8, elle montre des notifications à une date précise (`Notices.java`), comme le rappel d'un livre prêté. La page donne la liste par groupe (`setNotices`) et reprend les boutons touchés (`takeNoticeActs`).
 
+Depuis la version 1.9, elle envoie des epub à une Kobo par le wifi (`Sender.java`, `BookServer.java`). Elle copie les livres choisis dans son cache et les propose sur une petite page web, ouverte dans le navigateur de la liseuse. La page ferme avec le panneau, ou après 20 minutes sans visite, et les copies sont effacées. Rien ne passe par Internet.
+
 La page web reste la référence. À chaque enregistrement elle publie les livres en cours au widget (`js/native.js`), et reprend à l'ouverture les avancées faites depuis l'écran d'accueil. GitHub Actions fabrique l'APK non signé et teste le widget sur un téléphone simulé. La clé de signature n'est pas dans ce dépôt.

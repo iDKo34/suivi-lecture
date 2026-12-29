@@ -19,6 +19,10 @@ export const openUrl = (url) => (bridge ? bridge.openUrl(url) : window.open(url,
 export const readsKobo = !!bridge?.openKobo;
 export const koboKnown = () => bridge.koboKnown();
 export const openKobo = (columns, where, choose) => bridge.openKobo(JSON.stringify(columns), where, choose);
+/** Des epub prêtés à la Kobo sur le wifi, à partir de la version 1.9 (Sender.java) ; l'état arrive dans `window.lectureSend`. */
+export const sendsBooks = !!bridge?.openSend;
+export const openSend = () => bridge.openSend();
+export const stopSend = () => bridge.stopSend();
 /** L'image du bilan : à partir de la version 1.5, l'appli Android la partage ou l'ajoute à la galerie. */
 export const sendsImage = !!bridge?.sendImage;
 export const sendImage = (name, data, share) => bridge.sendImage(name, data, share);
