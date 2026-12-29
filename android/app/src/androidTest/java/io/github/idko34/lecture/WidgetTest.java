@@ -235,9 +235,14 @@ public class WidgetTest {
         until(a, "!!document.querySelector('h1') && !!window.LectureNative");
         js(a, "window.envoi = null; window.lectureSend = (s) => { envoi = s; }; LectureNative.openSend(); 0");
         Thread.sleep(4000);
-        find(By.desc(Pattern.compile("(?i)show roots")), "menu du sélecteur").click();
-        Thread.sleep(1500);
-        find(By.text("Nuage"), "Nuage").click();
+        // À la première ouverture, la liste des emplacements se remplit encore : l'appui peut tomber sur le voisin.
+        for (int i = 0; i < 3 && !d.hasObject(By.text(FakeCloud.BOOK)); i++) {
+            find(By.desc(Pattern.compile("(?i)show roots")), "menu du sélecteur").click();
+            find(By.text("Nuage"), "Nuage");
+            Thread.sleep(3000);
+            find(By.text("Nuage"), "Nuage").click();
+            d.wait(Until.hasObject(By.text(FakeCloud.BOOK)), 8000);
+        }
         find(By.text(FakeCloud.BOOK), "le livre").click();
         until(a, "!!envoi?.url");
         shot("20-envoi");
